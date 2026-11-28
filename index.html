@@ -1001,115 +1001,262 @@
       `;
     }
 
-    // ==================== VIEW 2: INPUT NILAI & TP ====================
-    function hitungNilaiAkhirPusmendik(dataNilai) {
-      const fList = Array.isArray(dataNilai.formatif) ? dataNilai.formatif.map(Number).filter(n => !isNaN(n)) : [];
-      const sLingkup = Array.isArray(dataNilai.sumatifLingkup) ? dataNilai.sumatifLingkup.map(Number).filter(n => !isNaN(n)) : [];
-      const sAkhir = Number(dataNilai.sumatifAkhir);
+    // ==================== VIEW 2: INPUT NILAI & TP (FLEKSIBEL PER GURU, KKM, BOBOT & JUMLAH TP) ====================
+    const PENILAIAN_CONFIG_KEY = 'erapor_penilaian_config_v1';
+    let penilaianConfigMap = {};
+    try {
+      const rawCfg = localStorage.getItem(PENILAIAN_CONFIG_KEY);
+      if (rawCfg) penilaianConfigMap = JSON.parse(rawCfg) || {};
+    } catch (e) { penilaianConfigMap = {}; }
 
-      const rataFormatif = fList.length ? (fList.reduce((a, b) => a + b, 0) / fList.length) : 0;
-      const rataSumatifLingkup = sLingkup.length ? (sLingkup.reduce((a, b) => a + b, 0) / sLingkup.length) : 0;
-      const punyaSumatifAkhir = !isNaN(sAkhir) && dataNilai.sumatifAkhir !== "" && dataNilai.sumatifAkhir !== null && dataNilai.sumatifAkhir !== undefined;
-
-      // Komponen nilai akhir rapor berbasis asesmen sumatif (lingkup materi + akhir semester)
-      const komponenSumatif = punyaSumatifAkhir
-        ? (rataSumatifLingkup > 0 ? (rataSumatifLingkup + sAkhir) / 2 : sAkhir)
-        : rataSumatifLingkup;
-
-      const nilaiAkhir = komponenSumatif > 0 ? Math.round(komponenSumatif) : (Number(dataNilai.nilai) || 0);
-      let predikat = "Perlu Pendampingan";
-      if (nilaiAkhir >= 90) predikat = "Sangat Baik (SB)";
-      else if (nilaiAkhir >= 80) predikat = "Baik (B)";
-      else if (nilaiAkhir >= 70) predikat = "Cukup (C)";
-
-      return {
-        rataFormatif: rataFormatif.toFixed(1),
-        rataSumatifLingkup: rataSumatifLingkup.toFixed(1),
-        nilaiAkhir,
-        predikat
-      };
+    function savePenilaianConfigLocal() {
+      try {
+        localStorage.setItem(PENILAIAN_CONFIG_KEY, JSON.stringify(penilaianConfigMap));
+      } catch (e) { console.warn("Gagal simpan config penilaian:", e); }
     }
 
-    function ensureKomponenNilai(dataNilai) {
-      if (!dataNilai.formatif) dataNilai.formatif = [dataNilai.nilai || 0, dataNilai.nilai || 0];
-      if (!dataNilai.sumatifLingkup) dataNilai.sumatifLingkup = [dataNilai.nilai || 0, dataNilai.nilai || 0];
+    function getActiveTeacherKey() {
+      if (!currentUser) return 'default';
+      return String(currentUser.username || currentUser.nama || 'default').trim().toLowerCase();
+    }
+
+    function getScopeKey(kelas, mapel, teacherKey = null) {
+      const tKey = (teacherKey || getActiveTeacherKey()).toLowerCase();
+      const kKey = String(kelas || selectedKelas || 'ALL').trim().toUpperCase();
+      const mKey = String(mapel || selectedMapel || '').trim().toLowerCase();
+      return `${tKey}__${kKey}__${mKey}`;
+    }
+
+    function getPenilaianConfig(kelas, mapel, teacherKey = null) {
+      const scope = getScopeKey(kelas, mapel, teacherKey);
+      if (!penilaianConfigMap[scope]) {
+        penilaianConfigMap[scope] = {
+          kkm: 75,
+          useBobot: false,
+          bobotFormatif: 20,
+          bobotSumatifLm: 50,
+          bobotSumatifAkhir: 30,
+          jumlahTp: 2,
+          jumlahFormatif: 2,
+          pakaiSumatifAkhir: true
+        };
+      }
+      const cfg = penilaianConfigMap[scope];
+      if (cfg.kkm === undefined) cfg.kkm = 75;
+      if (cfg.useBobot === undefined) cfg.useBobot = false;
+      if (cfg.bobotFormatif === undefined) cfg.bobotFormatif = 20;
+      if (cfg.bobotSumatifLm === undefined) cfg.bobotSumatifLm = 50;
+      if (cfg.bobotSumatifAkhir === undefined) cfg.bobotSumatifAkhir = 30;
+      if (!cfg.jumlahTp || cfg.jumlahTp < 1) cfg.jumlahTp = 2;
+      if (cfg.jumlahFormatif === undefined) cfg.jumlahFormatif = 2;
+      if (cfg.pakaiSumatifAkhir === undefined) cfg.pakaiSumatifAkhir = true;
+      return cfg;
+    }
+
+    function updatePenilaianConfigField(field, rawValue) {
+      const cfg = getPenilaianConfig(selectedKelas, selectedMapel);
+      if (field === 'useBobot' || field === 'pakaiSumatifAkhir') {
+        cfg[field] = !!rawValue;
+      } else if (field === 'jumlahTp') {
+        cfg.jumlahTp = Math.max(1, Math.min(8, parseInt(rawValue, 10) || 1));
+        syncTpCountForScope(selectedKelas, selectedMapel, cfg.jumlahTp);
+      } else if (field === 'jumlahFormatif') {
+        cfg.jumlahFormatif = Math.max(0, Math.min(6, parseInt(rawValue, 10) || 0));
+      } else if (field === 'kkm') {
+        cfg.kkm = Math.max(1, Math.min(100, Number(rawValue) || 75));
+      } else {
+        cfg[field] = Math.max(0, Math.min(100, Number(rawValue) || 0));
+      }
+      savePenilaianConfigLocal();
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    function getTpListForScope(kelas, mapel, teacherKey = null) {
+      const tKey = (teacherKey || getActiveTeacherKey()).toLowerCase();
+      const kKey = String(kelas || selectedKelas || '').trim().toUpperCase();
+      const cfg = getPenilaianConfig(kelas, mapel, tKey);
+
+      // 1. Cari TP spesifik milik guru + kelas + mapel ini
+      let scoped = db.tpList.filter(tp =>
+        tp.mapel === mapel &&
+        (tp.teacherKey || '').toLowerCase() === tKey &&
+        (tp.kelas || '').toUpperCase() === kKey
+      );
+
+      // 2. Fallback ke TP milik guru + mapel (lintas kelas)
+      if (!scoped.length) {
+        scoped = db.tpList.filter(tp =>
+          tp.mapel === mapel &&
+          (tp.teacherKey || '').toLowerCase() === tKey &&
+          !tp.kelas
+        );
+      }
+
+      // 3. Fallback ke TP global mapel (dari Google Sheets / bawaan) jika guru belum membuat TP khusus
+      if (!scoped.length) {
+        const globalTp = db.tpList.filter(tp => tp.mapel === mapel && !tp.teacherKey);
+        if (globalTp.length) {
+          scoped = globalTp;
+        } else {
+          const ref = getReferensiMapel(mapel);
+          scoped = (ref.atpTp || []).map((teks, i) => ({
+            id: `TP${i + 1}`,
+            mapel,
+            teks,
+            teacherKey: tKey,
+            kelas: kKey
+          }));
+        }
+      }
+
+      // Pastikan jumlah TP mengikuti pengaturan guru (1, 2, 3, dst.)
+      const targetCount = cfg.jumlahTp || scoped.length || 1;
+      if (scoped.length > targetCount) {
+        return scoped.slice(0, targetCount);
+      }
+      if (scoped.length < targetCount) {
+        const ref = getReferensiMapel(mapel);
+        const result = [...scoped];
+        for (let i = result.length; i < targetCount; i++) {
+          const presetText = (ref.atpTp && ref.atpTp[i]) || `menguasai kompetensi ${mapel} pada Tujuan Pembelajaran ${i + 1}`;
+          result.push({
+            id: `TP${i + 1}`,
+            mapel,
+            teks: presetText,
+            teacherKey: tKey,
+            kelas: kKey
+          });
+        }
+        return result;
+      }
+      return scoped;
+    }
+
+    function syncTpCountForScope(kelas, mapel, targetCount) {
+      const tKey = getActiveTeacherKey();
+      const kKey = String(kelas || '').trim().toUpperCase();
+      const current = getTpListForScope(kelas, mapel, tKey);
+      // Hapus TP lama milik scope ini lalu simpan ulang sebanyak targetCount
+      db.tpList = db.tpList.filter(tp => !(
+        tp.mapel === mapel &&
+        (tp.teacherKey || '').toLowerCase() === tKey &&
+        (tp.kelas || '').toUpperCase() === kKey
+      ));
+      current.slice(0, targetCount).forEach((tp, idx) => {
+        db.tpList.push({
+          id: `TP${idx + 1}`,
+          mapel,
+          teks: tp.teks,
+          teacherKey: tKey,
+          kelas: kKey
+        });
+      });
+    }
+
+    function ensureKomponenNilai(dataNilai, cfg = null) {
+      const jmlF = cfg ? cfg.jumlahFormatif : 2;
+      const jmlTp = cfg ? cfg.jumlahTp : 2;
+
+      if (!Array.isArray(dataNilai.formatif)) {
+        dataNilai.formatif = Array(jmlF).fill(dataNilai.nilai || 0);
+      }
+      while (dataNilai.formatif.length < jmlF) dataNilai.formatif.push(0);
+
+      if (!Array.isArray(dataNilai.sumatifLingkup)) {
+        dataNilai.sumatifLingkup = Array(jmlTp).fill(dataNilai.nilai || 0);
+      }
+      while (dataNilai.sumatifLingkup.length < jmlTp) dataNilai.sumatifLingkup.push(0);
+
       if (dataNilai.sumatifAkhir === undefined) dataNilai.sumatifAkhir = dataNilai.nilai || 0;
+      if (cfg) dataNilai.kktp = cfg.kkm;
+      else if (dataNilai.kktp === undefined) dataNilai.kktp = 75;
       return dataNilai;
     }
 
-    function hitungNilaiAkhirPusmendik(dataNilai) {
-      const fList = Array.isArray(dataNilai.formatif) ? dataNilai.formatif.map(Number).filter(n => !isNaN(n)) : [];
-      const sLingkup = Array.isArray(dataNilai.sumatifLingkup) ? dataNilai.sumatifLingkup.map(Number).filter(n => !isNaN(n)) : [];
+    function hitungNilaiAkhirFleksibel(dataNilai, cfg) {
+      const jmlF = cfg.jumlahFormatif;
+      const jmlTp = cfg.jumlahTp;
+      const kkm = Number(cfg.kkm) || 75;
+
+      const fList = jmlF > 0
+        ? (dataNilai.formatif || []).slice(0, jmlF).map(Number).filter(n => !isNaN(n))
+        : [];
+      const sLingkup = (dataNilai.sumatifLingkup || []).slice(0, jmlTp).map(Number).filter(n => !isNaN(n));
       const sAkhir = Number(dataNilai.sumatifAkhir);
+      const punyaSumatifAkhir = cfg.pakaiSumatifAkhir && !isNaN(sAkhir) && dataNilai.sumatifAkhir !== "" && dataNilai.sumatifAkhir !== null;
 
       const rataFormatif = fList.length ? (fList.reduce((a, b) => a + b, 0) / fList.length) : 0;
-      const rataSumatifLingkup = sLingkup.length ? (sLingkup.reduce((a, b) => a + b, 0) / sLingkup.length) : 0;
-      const punyaSumatifAkhir = !isNaN(sAkhir) && dataNilai.sumatifAkhir !== "" && dataNilai.sumatifAkhir !== null && dataNilai.sumatifAkhir !== undefined;
+      const rataSumatifLm = sLingkup.length ? (sLingkup.reduce((a, b) => a + b, 0) / sLingkup.length) : 0;
 
-      const komponenSumatif = punyaSumatifAkhir
-        ? (rataSumatifLingkup > 0 ? (rataSumatifLingkup + sAkhir) / 2 : sAkhir)
-        : rataSumatifLingkup;
+      let nilaiAkhir = 0;
+      if (cfg.useBobot) {
+        const wF = jmlF > 0 ? (Number(cfg.bobotFormatif) || 0) : 0;
+        const wLm = Number(cfg.bobotSumatifLm) || 0;
+        const wSa = punyaSumatifAkhir ? (Number(cfg.bobotSumatifAkhir) || 0) : 0;
+        const totalBobot = wF + wLm + wSa;
+        if (totalBobot > 0) {
+          const skorTertimbang = (rataFormatif * wF) + (rataSumatifLm * wLm) + ((punyaSumatifAkhir ? sAkhir : 0) * wSa);
+          nilaiAkhir = Math.round(skorTertimbang / totalBobot);
+        }
+      } else {
+        // Mode rata-rata proporsional tanpa pembobotan khusus
+        if (punyaSumatifAkhir) {
+          nilaiAkhir = sLingkup.length > 0 ? Math.round((rataSumatifLm + sAkhir) / 2) : Math.round(sAkhir);
+        } else {
+          nilaiAkhir = Math.round(rataSumatifLm);
+        }
+      }
 
-      const nilaiAkhir = komponenSumatif > 0 ? Math.round(komponenSumatif) : (Number(dataNilai.nilai) || 0);
-      let predikat = "Perlu Pendampingan";
-      if (nilaiAkhir >= 90) predikat = "Sangat Baik (SB)";
-      else if (nilaiAkhir >= 80) predikat = "Baik (B)";
-      else if (nilaiAkhir >= 70) predikat = "Cukup (C)";
+      if (nilaiAkhir === 0 && Number(dataNilai.nilai) > 0 && fList.every(x => x === 0) && sLingkup.every(x => x === 0) && (!punyaSumatifAkhir || sAkhir === 0)) {
+        nilaiAkhir = Number(dataNilai.nilai) || 0;
+      }
+
+      const tuntasKkm = nilaiAkhir >= kkm;
+      let predikat = tuntasKkm ? "Tuntas" : "Belum Tuntas";
+      if (nilaiAkhir >= 90) predikat = "Sangat Baik";
+      else if (nilaiAkhir >= kkm) predikat = "Tuntas";
+      else predikat = "Perlu Bimbingan";
 
       return {
         rataFormatif: rataFormatif.toFixed(1),
-        rataSumatifLingkup: rataSumatifLingkup.toFixed(1),
+        rataSumatifLingkup: rataSumatifLm.toFixed(1),
         nilaiAkhir,
-        predikat
+        predikat,
+        tuntasKkm,
+        kkm
       };
     }
 
-    function ensureKomponenNilai(dataNilai) {
-      if (!dataNilai.formatif) dataNilai.formatif = [dataNilai.nilai || 0, dataNilai.nilai || 0];
-      if (!dataNilai.sumatifLingkup) dataNilai.sumatifLingkup = [dataNilai.nilai || 0, dataNilai.nilai || 0];
-      if (dataNilai.sumatifAkhir === undefined) dataNilai.sumatifAkhir = dataNilai.nilai || 0;
-      if (dataNilai.kktp === undefined) dataNilai.kktp = 75;
-      return dataNilai;
-    }
-
-    function terapkanKetercapaianOtomatis(mapelAktif, dataNilai) {
-      const kktp = Number(dataNilai.kktp) || 75;
+    function terapkanKetercapaianOtomatis(mapelAktif, dataNilai, cfg, tpAktif) {
+      const kkm = Number(cfg.kkm) || 75;
       const na = Number(dataNilai.nilai) || 0;
       const sLingkup = Array.isArray(dataNilai.sumatifLingkup) ? dataNilai.sumatifLingkup.map(Number) : [];
-
-      let tpAktif = db.tpList.filter(tp => tp.mapel === mapelAktif);
-      if (!tpAktif.length) {
-        const ref = getReferensiMapel(mapelAktif);
-        tpAktif = (ref.atpTp || []).map((teks, i) => ({
-          id: `AUTO_TP${i + 1}`,
-          mapel: mapelAktif,
-          teks
-        }));
-      }
 
       const tercapai = [];
       const perluBimbingan = [];
 
       tpAktif.forEach((tp, idx) => {
-        // Jika tersedia skor Sumatif Lingkup Materi sesuai urutan TP, gunakan skor LM tersebut; jika tidak, pakai NA
-        const skorAcuan = (sLingkup.length > 0 && idx < sLingkup.length) ? sLingkup[idx] : na;
-        if (skorAcuan >= kktp) {
-          tercapai.push(tp.id);
+        const tpCode = `TP${idx + 1}`;
+        const skorAcuan = (idx < sLingkup.length) ? sLingkup[idx] : na;
+        if (skorAcuan >= kkm) {
+          tercapai.push(tpCode);
         } else {
-          perluBimbingan.push(tp.id);
+          perluBimbingan.push(tpCode);
         }
       });
 
       dataNilai.tercapai = tercapai;
       dataNilai.perluBimbingan = perluBimbingan;
+      dataNilai.kktp = kkm;
 
-      const labelTercapai = tercapai.map(id => {
-        const item = tpAktif.find(t => t.id === id) || db.tpList.find(t => t.id === id);
-        return item ? item.teks : id;
+      const labelTercapai = tercapai.map(code => {
+        const idx = parseInt(code.replace('TP', ''), 10) - 1;
+        return tpAktif[idx] ? tpAktif[idx].teks : code;
       });
-      const labelBimbingan = perluBimbingan.map(id => {
-        const item = tpAktif.find(t => t.id === id) || db.tpList.find(t => t.id === id);
-        return item ? item.teks : id;
+      const labelBimbingan = perluBimbingan.map(code => {
+        const idx = parseInt(code.replace('TP', ''), 10) - 1;
+        return tpAktif[idx] ? tpAktif[idx].teks : code;
       });
 
       let teks = "";
@@ -1119,9 +1266,17 @@
       if (labelBimbingan.length) {
         teks += `${teks ? " " : ""}Perlu pendampingan lebih lanjut dalam ${labelBimbingan.join(", ")}.`;
       }
-      dataNilai.deskripsi = teks || `Capaian kompetensi pada nilai akhir ${na} (KKTP ${kktp}).`;
+      dataNilai.deskripsi = teks || `Capaian kompetensi pada nilai akhir ${na} (KKM ${kkm}).`;
 
-      return { tpAktif, tercapai, perluBimbingan, kktp };
+      return { tpAktif, tercapai, perluBimbingan, kkm };
+    }
+
+    let showKonfigPenilaian = true;
+
+    function toggleKonfigPenilaian() {
+      showKonfigPenilaian = !showKonfigPenilaian;
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
     }
 
     function renderInputNilai(container) {
@@ -1131,31 +1286,88 @@
       const sampleSiswa = siswaList[0] || {};
       const mapelTersedia = getMapelForContext(`${selectedKelas} ${sampleSiswa.jurusan || ""}`);
       if (!mapelTersedia.includes(selectedMapel)) {
-        selectedMapel = mapelTersedia.includes("PRODUKTIF") ? "PRODUKTIF" : mapelTersedia[0];
+        selectedMapel = mapelTersedia[0];
       }
       const mapelAktif = selectedMapel;
+      const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
+      const tpAktif = getTpListForScope(selectedKelas, mapelAktif);
 
       const kelasOptions = daftarKelas.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
       const mapelOptions = mapelTersedia.map(m => `<option value="${m}" ${m === mapelAktif ? 'selected' : ''}>${m}</option>`).join('');
 
+      const totalBobotAktif = (cfg.jumlahFormatif > 0 ? Number(cfg.bobotFormatif) : 0)
+        + Number(cfg.bobotSumatifLm)
+        + (cfg.pakaiSumatifAkhir ? Number(cfg.bobotSumatifAkhir) : 0);
+
+      // Ringkasan panduan TP aktif agar guru langsung melihat pasangan Kolom LM <-> TP
+      const tpLegendHtml = tpAktif.map((tp, idx) => `
+        <div class="flex items-start gap-2 text-xs bg-white px-2.5 py-1.5 rounded border border-blue-200">
+          <span class="px-1.5 py-0.5 bg-blue-700 text-white font-bold rounded text-[10px] shrink-0">LM ${idx + 1} → TP${idx + 1}</span>
+          <span class="text-slate-700 flex-1">${tp.teks}</span>
+          <span class="text-[10px] font-semibold text-slate-500 shrink-0">KKM ≥ ${cfg.kkm}</span>
+        </div>
+      `).join('');
+
       let rows = siswaList.map((s, idx) => {
         ensureSiswaDefaults(s);
         if (!s.nilaiMapel[mapelAktif]) {
-          s.nilaiMapel[mapelAktif] = { nilai: 0, formatif: [0, 0], sumatifLingkup: [0, 0], sumatifAkhir: 0, kktp: 75, tercapai: [], perluBimbingan: [], deskripsi: "" };
+          s.nilaiMapel[mapelAktif] = {
+            nilai: 0,
+            formatif: Array(cfg.jumlahFormatif).fill(0),
+            sumatifLingkup: Array(cfg.jumlahTp).fill(0),
+            sumatifAkhir: 0,
+            kktp: cfg.kkm,
+            tercapai: [],
+            perluBimbingan: [],
+            deskripsi: ""
+          };
         }
-        const dataNilai = ensureKomponenNilai(s.nilaiMapel[mapelAktif]);
-        const kalkulasi = hitungNilaiAkhirPusmendik(dataNilai);
+        const dataNilai = ensureKomponenNilai(s.nilaiMapel[mapelAktif], cfg);
+        const kalkulasi = hitungNilaiAkhirFleksibel(dataNilai, cfg);
         dataNilai.nilai = kalkulasi.nilaiAkhir;
-        const statusOtomatis = terapkanKetercapaianOtomatis(mapelAktif, dataNilai);
+        const statusOtomatis = terapkanKetercapaianOtomatis(mapelAktif, dataNilai, cfg, tpAktif);
 
-        const tpRowsHtml = statusOtomatis.tpAktif.map(tp => {
-          const isTercapai = statusOtomatis.tercapai.includes(tp.id);
+        // Input Formatif dinamis (0 s.d. 6 kolom)
+        const formatifInputsHtml = Array.from({ length: cfg.jumlahFormatif }).map((_, fIdx) => `
+          <div>
+            <span class="text-slate-500 block text-[10px]">Formatif ${fIdx + 1}</span>
+            <input type="number" min="0" max="100" value="${dataNilai.formatif[fIdx] ?? 0}"
+              onchange="updateKomponenAsesmen('${s.nis}', 'f', ${fIdx}, this.value)"
+              class="w-full px-1.5 py-1 border rounded text-center bg-white font-medium">
+          </div>
+        `).join('');
+
+        // Input Sumatif Lingkup Materi dinamis sesuai jumlah TP (1, 2, 3, dst.) lengkap dengan penanda TP!
+        const sumatifTpInputsHtml = tpAktif.map((tp, tIdx) => {
+          const skorVal = dataNilai.sumatifLingkup[tIdx] ?? 0;
+          const isPass = Number(skorVal) >= cfg.kkm;
+          const ringColor = isPass ? 'border-emerald-300 bg-emerald-50/40' : 'border-amber-300 bg-amber-50/40';
+          return `
+            <div class="p-1.5 rounded border ${ringColor}" title="TP${tIdx + 1}: ${tp.teks.replace(/"/g, '&quot;')}">
+              <div class="flex items-center justify-between gap-1 mb-0.5">
+                <span class="text-blue-800 font-bold text-[10px]">LM ${tIdx + 1} (TP${tIdx + 1})</span>
+                <span class="text-[9px] font-bold px-1 rounded ${isPass ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                  ${isPass ? '≥ KKM' : '< KKM'}
+                </span>
+              </div>
+              <p class="text-[10px] text-slate-600 line-clamp-1 mb-1">${tp.teks}</p>
+              <input type="number" min="0" max="100" value="${skorVal}"
+                onchange="updateKomponenAsesmen('${s.nis}', 's', ${tIdx}, this.value)"
+                class="w-full px-1.5 py-1 border border-blue-200 rounded text-center bg-white font-bold text-slate-800">
+            </div>
+          `;
+        }).join('');
+
+        const tpRowsHtml = statusOtomatis.tpAktif.map((tp, tIdx) => {
+          const tpCode = `TP${tIdx + 1}`;
+          const isTercapai = statusOtomatis.tercapai.includes(tpCode);
+          const skorTp = dataNilai.sumatifLingkup[tIdx] ?? 0;
           const badge = isTercapai
-            ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px] shrink-0">✓ Tercapai</span>`
-            : `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[10px] shrink-0">! Bimbingan</span>`;
+            ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold text-[10px] shrink-0">✓ Tercapai (${skorTp})</span>`
+            : `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold text-[10px] shrink-0">! Bimbingan (${skorTp})</span>`;
           return `
             <div class="flex items-start justify-between gap-2 text-xs py-1.5 border-b border-slate-100 last:border-0">
-              <span class="text-slate-700 flex-1"><b>${tp.id.replace(/^AUTO_/, '')}:</b> ${tp.teks}</span>
+              <span class="text-slate-700 flex-1"><b>${tpCode}:</b> ${tp.teks}</span>
               ${badge}
             </div>
           `;
@@ -1168,57 +1380,55 @@
               <p class="font-bold text-slate-800">${s.nama}</p>
               <p class="text-xs text-slate-500">NIS: ${s.nis} | ${s.kelas}</p>
             </td>
-            <td class="p-3 min-w-[230px]">
-              <div class="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-50 p-2 rounded border border-slate-200">
+            <td class="p-3 min-w-[290px]">
+              <div class="space-y-2 text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                ${cfg.jumlahFormatif > 0 ? `
+                  <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      Penilaian Formatif ${cfg.useBobot ? `(Bobot ${cfg.bobotFormatif}%)` : ''}
+                    </span>
+                    <div class="grid grid-cols-2 gap-1.5">${formatifInputsHtml}</div>
+                  </div>
+                ` : ''}
+
                 <div>
-                  <span class="text-slate-500 block">Formatif 1</span>
-                  <input type="number" min="0" max="100" value="${dataNilai.formatif[0] ?? 0}"
-                    onchange="updateKomponenAsesmen('${s.nis}', 'f0', this.value)"
-                    class="w-full px-1.5 py-1 border rounded text-center bg-white font-medium">
+                  <span class="text-[10px] font-bold uppercase text-blue-800 block mb-1">
+                    Sumatif Lingkup Materi per TP ${cfg.useBobot ? `(Bobot ${cfg.bobotSumatifLm}%)` : ''}
+                  </span>
+                  <div class="grid grid-cols-1 gap-1.5">${sumatifTpInputsHtml}</div>
                 </div>
-                <div>
-                  <span class="text-slate-500 block">Formatif 2</span>
-                  <input type="number" min="0" max="100" value="${dataNilai.formatif[1] ?? 0}"
-                    onchange="updateKomponenAsesmen('${s.nis}', 'f1', this.value)"
-                    class="w-full px-1.5 py-1 border rounded text-center bg-white font-medium">
-                </div>
-                <div>
-                  <span class="text-blue-700 font-semibold block">Sumatif LM 1</span>
-                  <input type="number" min="0" max="100" value="${dataNilai.sumatifLingkup[0] ?? 0}"
-                    onchange="updateKomponenAsesmen('${s.nis}', 's0', this.value)"
-                    class="w-full px-1.5 py-1 border border-blue-200 rounded text-center bg-white font-semibold">
-                </div>
-                <div>
-                  <span class="text-blue-700 font-semibold block">Sumatif LM 2</span>
-                  <input type="number" min="0" max="100" value="${dataNilai.sumatifLingkup[1] ?? 0}"
-                    onchange="updateKomponenAsesmen('${s.nis}', 's1', this.value)"
-                    class="w-full px-1.5 py-1 border border-blue-200 rounded text-center bg-white font-semibold">
-                </div>
-                <div class="col-span-2 pt-1 border-t border-slate-200 flex items-center justify-between gap-2">
-                  <span class="text-indigo-700 font-semibold">Sumatif Akhir:</span>
-                  <input type="number" min="0" max="100" value="${dataNilai.sumatifAkhir ?? 0}"
-                    onchange="updateKomponenAsesmen('${s.nis}', 'sa', this.value)"
-                    class="w-20 px-1.5 py-1 border border-indigo-200 rounded text-center bg-white font-semibold">
-                </div>
+
+                ${cfg.pakaiSumatifAkhir ? `
+                  <div class="pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span class="text-indigo-700 font-semibold text-[11px]">
+                      Sumatif Akhir Semester ${cfg.useBobot ? `(${cfg.bobotSumatifAkhir}%)` : ''}:
+                    </span>
+                    <input type="number" min="0" max="100" value="${dataNilai.sumatifAkhir ?? 0}"
+                      onchange="updateKomponenAsesmen('${s.nis}', 'sa', 0, this.value)"
+                      class="w-20 px-1.5 py-1 border border-indigo-200 rounded text-center bg-white font-semibold">
+                  </div>
+                ` : ''}
               </div>
               <div class="mt-1.5 flex items-center justify-between text-[11px] px-1 gap-2">
-                <span class="text-slate-500">Rata: <b>${kalkulasi.rataFormatif}</b></span>
-                <span class="font-bold text-blue-900 text-xs">NA: ${kalkulasi.nilaiAkhir} (${kalkulasi.predikat.split(' ')[0]})</span>
+                <span class="text-slate-500">KKM: <b>${cfg.kkm}</b></span>
+                <span class="font-bold ${kalkulasi.tuntasKkm ? 'text-emerald-700' : 'text-rose-700'} text-xs">
+                  NA: ${kalkulasi.nilaiAkhir} (${kalkulasi.predikat})
+                </span>
                 <button onclick="resetNilaiSiswa('${s.nis}')" class="px-1.5 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded text-[10px] font-semibold flex items-center gap-0.5" title="Reset nilai siswa ini ke 0">
                   <i data-lucide="rotate-ccw" class="w-2.5 h-2.5"></i> Reset
                 </button>
               </div>
             </td>
-            <td class="p-3 min-w-[270px]">
+            <td class="p-3 min-w-[260px]">
               <div class="bg-slate-50 p-2 rounded border border-slate-200">
                 <div class="text-[10px] text-slate-500 mb-1 flex justify-between">
-                  <span>Otomatis (KKTP: <b>${statusOtomatis.kktp}</b>)</span>
+                  <span>Batas KKM: <b>${statusOtomatis.kkm}</b> (${tpAktif.length} TP)</span>
                   <span>NA: <b>${kalkulasi.nilaiAkhir}</b></span>
                 </div>
                 ${tpRowsHtml}
               </div>
             </td>
-            <td class="p-3 min-w-[250px]">
+            <td class="p-3 min-w-[240px]">
               <div class="p-2.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-700 leading-relaxed min-h-[78px]">
                 ${dataNilai.deskripsi}
               </div>
@@ -1229,35 +1439,117 @@
 
       container.innerHTML = `
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div class="p-4 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-3">
-              <div>
-                <label class="block text-[11px] font-bold text-slate-500 uppercase">Pilih Kelas</label>
-                <select onchange="selectedKelas = this.value; navigate('input-nilai')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
-                  ${kelasOptions}
-                </select>
+          <div class="p-4 bg-slate-50 border-b space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="flex flex-wrap items-center gap-3">
+                <div>
+                  <label class="block text-[11px] font-bold text-slate-500 uppercase">Pilih Kelas</label>
+                  <select onchange="selectedKelas = this.value; navigate('input-nilai')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
+                    ${kelasOptions}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-slate-500 uppercase">Mata Pelajaran</label>
+                  <select onchange="selectedMapel = this.value; navigate('input-nilai')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
+                    ${mapelOptions}
+                  </select>
+                </div>
+                <div class="text-xs bg-white border border-slate-200 px-3 py-1.5 rounded-lg">
+                  <span class="text-[10px] font-bold uppercase text-slate-400 block">Pengajar Aktif</span>
+                  <span class="font-semibold text-blue-900">${currentUser ? currentUser.nama : 'Guru'}</span>
+                </div>
               </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-500 uppercase">Mata Pelajaran</label>
-                <select onchange="selectedMapel = this.value; navigate('input-nilai')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
-                  ${mapelOptions}
-                </select>
-              </div>
-              <div class="text-[11px] text-slate-600 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
-                <b>Mode Otomatis Aktif:</b> Status <b>Tercapai / Bimbingan</b> dan <b>Deskripsi Capaian Kompetensi</b> terisi otomatis berdasarkan KKTP (75) dan nilai asesmen tanpa ceklis manual.
+              <div class="flex flex-wrap gap-2">
+                <button onclick="toggleKonfigPenilaian()" class="px-3.5 py-2 ${showKonfigPenilaian ? 'bg-indigo-700 text-white' : 'bg-indigo-50 text-indigo-800 border border-indigo-200'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="sliders" class="w-4 h-4"></i> Atur KKM, Bobot % &amp; Jumlah TP
+                </button>
+                <button onclick="openModalTP()" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="list-plus" class="w-4 h-4"></i> Edit Redaksi TP (${tpAktif.length} TP)
+                </button>
+                <button onclick="resetNilaiKelasMapel()" class="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reset Kelas
+                </button>
+                <button onclick="simpanNilaiKeServer()" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                  <i data-lucide="save" class="w-4 h-4"></i> Simpan Nilai
+                </button>
               </div>
             </div>
-            <div class="flex flex-wrap gap-2">
-              <button onclick="resetNilaiKelasMapel()" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm" title="Reset seluruh nilai siswa pada kelas & mapel ini ke 0">
-                <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reset Nilai Kelas Ini
-              </button>
-              <button onclick="openModalTP()" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
-                <i data-lucide="list-plus" class="w-4 h-4"></i> Kelola / Hapus TP
-              </button>
-              <button onclick="simpanNilaiKeServer()" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
-                <i data-lucide="save" class="w-4 h-4"></i> Simpan Nilai Kelas Ini
-              </button>
+
+            ${showKonfigPenilaian ? `
+            <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                  <i data-lucide="settings-2" class="w-4 h-4 text-indigo-700"></i> Pengaturan Penilaian Khusus: ${currentUser ? currentUser.nama : 'Guru'} — ${mapelAktif} (${selectedKelas})
+                </span>
+                <span class="text-[11px] text-indigo-800">Tersimpan terpisah per guru, kelas &amp; mapel (aman jika 1 mapel diampu 2 guru berbeda).</span>
+              </div>
+
+              <div class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs">
+                <div class="bg-white p-2.5 rounded-lg border border-indigo-100">
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">KKM Mapel Ini</label>
+                  <input type="number" min="1" max="100" value="${cfg.kkm}" onchange="updatePenilaianConfigField('kkm', this.value)"
+                    class="w-full px-2 py-1 border rounded font-bold text-center text-blue-900">
+                </div>
+
+                <div class="bg-white p-2.5 rounded-lg border border-indigo-100">
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Jumlah TP</label>
+                  <select onchange="updatePenilaianConfigField('jumlahTp', this.value)" class="w-full px-2 py-1 border rounded font-bold text-blue-900 bg-white">
+                    ${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${cfg.jumlahTp === n ? 'selected' : ''}>${n} TP (${n} Kolom LM)</option>`).join('')}
+                  </select>
+                </div>
+
+                <div class="bg-white p-2.5 rounded-lg border border-indigo-100">
+                  <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Kolom Formatif</label>
+                  <select onchange="updatePenilaianConfigField('jumlahFormatif', this.value)" class="w-full px-2 py-1 border rounded font-semibold bg-white">
+                    ${[0, 1, 2, 3, 4].map(n => `<option value="${n}" ${cfg.jumlahFormatif === n ? 'selected' : ''}>${n === 0 ? 'Tanpa Formatif' : n + ' Formatif'}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div class="bg-white p-2.5 rounded-lg border border-indigo-100 flex flex-col justify-between">
+                  <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                    <input type="checkbox" ${cfg.pakaiSumatifAkhir ? 'checked' : ''} onchange="updatePenilaianConfigField('pakaiSumatifAkhir', this.checked)">
+                    <span>Sumatif Akhir</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 font-semibold text-indigo-800 cursor-pointer mt-1">
+                    <input type="checkbox" ${cfg.useBobot ? 'checked' : ''} onchange="updatePenilaianConfigField('useBobot', this.checked)">
+                    <span>Pakai Bobot %</span>
+                  </label>
+                </div>
+
+                <div class="md:col-span-2 bg-white p-2.5 rounded-lg border border-indigo-100 ${cfg.useBobot ? '' : 'opacity-60'}">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-[10px] font-bold uppercase text-slate-500">Persentase Skor (%)</span>
+                    <span class="text-[10px] font-bold ${totalBobotAktif === 100 ? 'text-emerald-700' : 'text-amber-700'}">Total: ${totalBobotAktif}%</span>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <span class="text-[9px] text-slate-500 block">Formatif %</span>
+                      <input type="number" min="0" max="100" ${cfg.useBobot ? '' : 'disabled'} value="${cfg.bobotFormatif}"
+                        onchange="updatePenilaianConfigField('bobotFormatif', this.value)"
+                        class="w-full px-1.5 py-0.5 border rounded text-center font-semibold">
+                    </div>
+                    <div>
+                      <span class="text-[9px] text-slate-500 block">Sumatif TP %</span>
+                      <input type="number" min="0" max="100" ${cfg.useBobot ? '' : 'disabled'} value="${cfg.bobotSumatifLm}"
+                        onchange="updatePenilaianConfigField('bobotSumatifLm', this.value)"
+                        class="w-full px-1.5 py-0.5 border rounded text-center font-semibold">
+                    </div>
+                    <div>
+                      <span class="text-[9px] text-slate-500 block">SAS / Akhir %</span>
+                      <input type="number" min="0" max="100" ${cfg.useBobot ? '' : 'disabled'} value="${cfg.bobotSumatifAkhir}"
+                        onchange="updatePenilaianConfigField('bobotSumatifAkhir', this.value)"
+                        class="w-full px-1.5 py-0.5 border rounded text-center font-semibold">
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <span class="text-[10px] font-bold uppercase text-blue-900 block">Pemetaan Kolom Pengisian Nilai ke Tujuan Pembelajaran (TP):</span>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">${tpLegendHtml}</div>
+              </div>
             </div>
+            ` : ''}
           </div>
 
           <div class="overflow-x-auto">
@@ -1266,8 +1558,8 @@
                 <tr>
                   <th class="p-3 text-center w-12">No</th>
                   <th class="p-3">Nama Peserta Didik</th>
-                  <th class="p-3">Asesmen Formatif &amp; Sumatif (Otomatis NA)</th>
-                  <th class="p-3">Status Ketercapaian TP (Otomatis)</th>
+                  <th class="p-3">Pengisian Nilai per TP &amp; Asesmen (KKM: ${cfg.kkm})</th>
+                  <th class="p-3">Ketercapaian TP (Otomatis ≥ ${cfg.kkm})</th>
                   <th class="p-3">Deskripsi Capaian Kompetensi (Otomatis)</th>
                 </tr>
               </thead>
@@ -1278,18 +1570,17 @@
       `;
     }
 
-    function updateKomponenAsesmen(nis, key, val) {
+    function updateKomponenAsesmen(nis, jenis, idx, val) {
       const s = db.siswa.find(x => x.nis === nis);
       if (!s) return;
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
-      const d = ensureKomponenNilai(s.nilaiMapel[mapelAktif] || { nilai: 0, tercapai: [], perluBimbingan: [], deskripsi: "" });
+      const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
+      const d = ensureKomponenNilai(s.nilaiMapel[mapelAktif] || { nilai: 0, tercapai: [], perluBimbingan: [], deskripsi: "" }, cfg);
       const num = Math.max(0, Math.min(100, Number(val) || 0));
-      if (key === 'f0') d.formatif[0] = num;
-      if (key === 'f1') d.formatif[1] = num;
-      if (key === 's0') d.sumatifLingkup[0] = num;
-      if (key === 's1') d.sumatifLingkup[1] = num;
-      if (key === 'sa') d.sumatifAkhir = num;
-      const kalk = hitungNilaiAkhirPusmendik(d);
+      if (jenis === 'f') d.formatif[idx] = num;
+      if (jenis === 's') d.sumatifLingkup[idx] = num;
+      if (jenis === 'sa') d.sumatifAkhir = num;
+      const kalk = hitungNilaiAkhirFleksibel(d, cfg);
       d.nilai = kalk.nilaiAkhir;
       s.nilaiMapel[mapelAktif] = d;
       renderInputNilai(document.getElementById('main-content'));
@@ -1300,13 +1591,14 @@
       const s = db.siswa.find(x => x.nis === nis);
       if (!s) return;
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       if (!confirm(`Reset seluruh nilai ${s.nama} pada mata pelajaran "${mapelAktif}" menjadi 0?`)) return;
       s.nilaiMapel[mapelAktif] = {
         nilai: 0,
-        formatif: [0, 0],
-        sumatifLingkup: [0, 0],
+        formatif: Array(cfg.jumlahFormatif).fill(0),
+        sumatifLingkup: Array(cfg.jumlahTp).fill(0),
         sumatifAkhir: 0,
-        kktp: 75,
+        kktp: cfg.kkm,
         tercapai: [],
         perluBimbingan: [],
         deskripsi: ""
@@ -1317,16 +1609,17 @@
 
     function resetNilaiKelasMapel() {
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       const siswaList = getFilteredSiswa();
       if (!siswaList.length) return;
       if (!confirm(`Reset seluruh nilai ${siswaList.length} siswa kelas ${selectedKelas} untuk mata pelajaran "${mapelAktif}" menjadi 0?`)) return;
       siswaList.forEach(s => {
         s.nilaiMapel[mapelAktif] = {
           nilai: 0,
-          formatif: [0, 0],
-          sumatifLingkup: [0, 0],
+          formatif: Array(cfg.jumlahFormatif).fill(0),
+          sumatifLingkup: Array(cfg.jumlahTp).fill(0),
           sumatifAkhir: 0,
-          kktp: 75,
+          kktp: cfg.kkm,
           tercapai: [],
           perluBimbingan: [],
           deskripsi: ""
@@ -1346,32 +1639,6 @@
       const s = db.siswa.find(x => x.nis === nis);
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
       if (s && s.nilaiMapel[mapelAktif]) s.nilaiMapel[mapelAktif].deskripsi = val;
-    }
-
-    function toggleTP(nis, tpId, tipe, checked) {
-      const s = db.siswa.find(x => x.nis === nis);
-      if (!s) return;
-      const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
-      const m = s.nilaiMapel[mapelAktif];
-      if (!m) return;
-      if (tipe === 'tercapai') {
-        if (checked) {
-          if (!m.tercapai.includes(tpId)) m.tercapai.push(tpId);
-          m.perluBimbingan = m.perluBimbingan.filter(id => id !== tpId);
-        } else {
-          m.tercapai = m.tercapai.filter(id => id !== tpId);
-        }
-      } else {
-        if (checked) {
-          if (!m.perluBimbingan.includes(tpId)) m.perluBimbingan.push(tpId);
-          m.tercapai = m.tercapai.filter(id => id !== tpId);
-        } else {
-          m.perluBimbingan = m.perluBimbingan.filter(id => id !== tpId);
-        }
-      }
-      m.deskripsi = generateDeskripsi(m.tercapai, m.perluBimbingan);
-      renderInputNilai(document.getElementById('main-content'));
-      lucide.createIcons();
     }
 
     async function simpanNilaiKeServer() {
@@ -1541,20 +1808,21 @@
       };
     }
 
-    // Modal CP, ATP & TP
+    // Modal CP, ATP & TP (Terisolasi per Guru, Kelas & Mapel)
     function openModalTP() {
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const tKey = getActiveTeacherKey();
+      const kKey = String(selectedKelas || '').trim().toUpperCase();
       const struktur = getStrukturKurikulumSmk(selectedKelas, "");
       const fase = struktur.tingkat === "X" ? "Fase E (Kelas X)" : "Fase F (Kelas XI–XII)";
       const ref = getReferensiMapel(mapelAktif);
 
-      document.getElementById('modal-tp-subtitle').textContent = `Mata Pelajaran: ${mapelAktif} (${selectedKelas})`;
+      document.getElementById('modal-tp-subtitle').textContent = `Pengajar: ${currentUser ? currentUser.nama : 'Guru'} | Mapel: ${mapelAktif} (${selectedKelas})`;
       document.getElementById('modal-cp-fase').textContent = fase;
       document.getElementById('modal-cp-text').textContent = ref.cp;
 
-      const existingTexts = db.tpList
-        .filter(t => t.mapel === mapelAktif)
-        .map(t => t.teks.toLowerCase().trim());
+      const tpScopeIni = getTpListForScope(selectedKelas, mapelAktif, tKey);
+      const existingTexts = tpScopeIni.map(t => t.teks.toLowerCase().trim());
 
       const presetContainer = document.getElementById('preset-tp-container');
       presetContainer.innerHTML = ref.atpTp.map((teks, idx) => {
@@ -1563,64 +1831,89 @@
           <div class="p-2 bg-white border border-slate-200 rounded-lg text-xs flex items-center justify-between gap-2">
             <span class="text-slate-700 flex-1"><b>ATP-${idx + 1}:</b> ${teks}</span>
             ${sudahAda
-              ? `<span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-[11px] font-semibold shrink-0">✓ Sudah Dipilih</span>`
-              : `<button onclick="usePresetTP(${idx})" class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-semibold shrink-0">+ Pilih TP</button>`
+              ? `<span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded text-[11px] font-semibold shrink-0">✓ Sudah Dipakai</span>`
+              : `<button onclick="usePresetTP(${idx})" class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-semibold shrink-0">+ Tambahkan TP</button>`
             }
           </div>
         `;
       }).join('');
 
-      const tpMapelIni = db.tpList.filter(t => t.mapel === mapelAktif);
       const list = document.getElementById('tp-list-container');
-      const headerResetBtn = tpMapelIni.length > 0
-        ? `<div class="flex justify-end mb-2">
+      const headerResetBtn = tpScopeIni.length > 0
+        ? `<div class="flex justify-between items-center mb-2">
+             <span class="text-[11px] text-slate-500">Menampilkan <b>${tpScopeIni.length} TP</b> aktif untuk kolom <b>LM 1 – LM ${tpScopeIni.length}</b>:</span>
              <button onclick="resetAllTPMapel()" class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[11px] font-semibold flex items-center gap-1">
-               <i data-lucide="trash-2" class="w-3 h-3"></i> Reset / Hapus Semua TP Mapel Ini (${tpMapelIni.length})
+               <i data-lucide="trash-2" class="w-3 h-3"></i> Reset ke Default
              </button>
            </div>`
         : '';
 
-      list.innerHTML = tpMapelIni.length === 0
-        ? `<div class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">Belum ada TP aktif untuk <b>${mapelAktif}</b> (otomatis memakai referensi bawaan). Klik <b>+ Pilih TP</b> atau ketik TP baru di bawah.</div>`
-        : headerResetBtn + tpMapelIni.map(tp => `
-            <div class="p-2 bg-slate-50 border rounded-lg text-xs flex items-center gap-2">
-              <span class="font-bold text-blue-900 shrink-0">${tp.id}:</span>
-              <input type="text" value="${tp.teks.replace(/"/g, '&quot;')}"
-                onchange="editTeksTP('${tp.id}', this.value)"
-                class="flex-1 px-2 py-1 border border-slate-200 rounded bg-white text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-                title="Ubah redaksi TP ini">
-              <button onclick="hapusSatuTP('${tp.id}')" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded text-[11px] font-semibold shrink-0 flex items-center gap-1" title="Hapus TP ini">
-                <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
-              </button>
-            </div>
-          `).join('');
+      list.innerHTML = headerResetBtn + tpScopeIni.map((tp, idx) => `
+        <div class="p-2 bg-slate-50 border rounded-lg text-xs flex items-center gap-2">
+          <span class="px-1.5 py-0.5 bg-blue-700 text-white rounded font-bold text-[10px] shrink-0">TP${idx + 1} (LM ${idx + 1})</span>
+          <input type="text" value="${tp.teks.replace(/"/g, '&quot;')}"
+            onchange="editTeksTPScope(${idx}, this.value)"
+            class="flex-1 px-2 py-1 border border-slate-200 rounded bg-white text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+            title="Ubah redaksi TP${idx + 1}">
+          ${tpScopeIni.length > 1 ? `
+            <button onclick="hapusSatuTPScope(${idx})" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded text-[11px] font-semibold shrink-0 flex items-center gap-1" title="Hapus TP ini">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Hapus
+            </button>
+          ` : ''}
+        </div>
+      `).join('');
 
       document.getElementById('modal-tp').classList.remove('hidden');
       lucide.createIcons();
     }
 
-    function editTeksTP(tpId, teksBaru) {
+    function persistScopedTpArray(kelas, mapel, arr) {
+      const tKey = getActiveTeacherKey();
+      const kKey = String(kelas || '').trim().toUpperCase();
+      const cfg = getPenilaianConfig(kelas, mapel, tKey);
+      cfg.jumlahTp = Math.max(1, arr.length);
+      savePenilaianConfigLocal();
+
+      db.tpList = db.tpList.filter(tp => !(
+        tp.mapel === mapel &&
+        (tp.teacherKey || '').toLowerCase() === tKey &&
+        (tp.kelas || '').toUpperCase() === kKey
+      ));
+      arr.forEach((item, idx) => {
+        db.tpList.push({
+          id: `TP${idx + 1}`,
+          mapel,
+          teks: item.teks,
+          teacherKey: tKey,
+          kelas: kKey
+        });
+      });
+    }
+
+    function editTeksTPScope(idx, teksBaru) {
       const bersih = String(teksBaru || "").trim();
       if (!bersih) return;
-      const item = db.tpList.find(t => t.id === tpId);
-      if (!item) return;
-      item.teks = bersih;
+      const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const current = getTpListForScope(selectedKelas, mapelAktif);
+      if (!current[idx]) return;
+      current[idx].teks = bersih;
+      persistScopedTpArray(selectedKelas, mapelAktif, current);
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
         lucide.createIcons();
       }
     }
 
-    async function hapusSatuTP(tpId) {
-      const item = db.tpList.find(t => t.id === tpId);
-      if (!item) return;
-      if (!confirm(`Hapus ${item.id} ("${item.teks}")?`)) return;
-      db.tpList = db.tpList.filter(t => t.id !== tpId);
-      if (GAS_WEB_APP_URL) {
-        try {
-          await callGasPost({ action: "deleteTP", id_tp: tpId, mapel: item.mapel });
-        } catch (e) { console.warn("deleteTP sync:", e); }
+    function hapusSatuTPScope(idx) {
+      const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const current = getTpListForScope(selectedKelas, mapelAktif);
+      if (current.length <= 1) {
+        alert("Minimal harus terdapat 1 Tujuan Pembelajaran (TP).");
+        return;
       }
+      if (!confirm(`Hapus TP${idx + 1} ("${current[idx].teks}")? Jumlah kolom Sumatif LM akan otomatis menyesuaikan.`)) return;
+      current.splice(idx, 1);
+      persistScopedTpArray(selectedKelas, mapelAktif, current);
       openModalTP();
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
@@ -1628,17 +1921,16 @@
       }
     }
 
-    async function resetAllTPMapel() {
+    function resetAllTPMapel() {
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
-      const count = db.tpList.filter(t => t.mapel === mapelAktif).length;
-      if (!count) return;
-      if (!confirm(`Hapus semua (${count}) TP khusus pada mata pelajaran "${mapelAktif}" dan kembalikan ke TP referensi default?`)) return;
-      db.tpList = db.tpList.filter(t => t.mapel !== mapelAktif);
-      if (GAS_WEB_APP_URL) {
-        try {
-          await callGasPost({ action: "resetTPMapel", mapel: mapelAktif });
-        } catch (e) { console.warn("resetTPMapel sync:", e); }
-      }
+      const tKey = getActiveTeacherKey();
+      const kKey = String(selectedKelas || '').trim().toUpperCase();
+      if (!confirm(`Kembalikan daftar TP milik Anda pada mata pelajaran "${mapelAktif}" (${selectedKelas}) ke referensi awal?`)) return;
+      db.tpList = db.tpList.filter(tp => !(
+        tp.mapel === mapelAktif &&
+        (tp.teacherKey || '').toLowerCase() === tKey &&
+        (tp.kelas || '').toUpperCase() === kKey
+      ));
       openModalTP();
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
@@ -1649,10 +1941,13 @@
     function closeModalTP() { document.getElementById('modal-tp').classList.add('hidden'); }
 
     async function simpanSatuTP(mapelAktif, teks) {
-      const nextId = "TP" + (db.tpList.length + 1);
-      db.tpList.push({ id: nextId, mapel: mapelAktif, teks });
+      const current = getTpListForScope(selectedKelas, mapelAktif);
+      current.push({ id: `TP${current.length + 1}`, mapel: mapelAktif, teks });
+      persistScopedTpArray(selectedKelas, mapelAktif, current);
       if (GAS_WEB_APP_URL) {
-        await callGasPost({ action: "addTP", id_tp: nextId, mapel: mapelAktif, deskripsi_tp: teks });
+        try {
+          await callGasPost({ action: "addTP", id_tp: `TP${current.length}`, mapel: mapelAktif, deskripsi_tp: teks });
+        } catch (e) { console.warn("addTP sync:", e); }
       }
     }
 
@@ -1672,15 +1967,15 @@
     async function addAllPresetTP() {
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
       const ref = getReferensiMapel(mapelAktif);
-      const existingTexts = db.tpList
-        .filter(t => t.mapel === mapelAktif)
-        .map(t => t.teks.toLowerCase().trim());
+      const current = getTpListForScope(selectedKelas, mapelAktif);
+      const existingTexts = current.map(t => t.teks.toLowerCase().trim());
 
       for (const teks of ref.atpTp) {
         if (!existingTexts.includes(teks.toLowerCase().trim())) {
-          await simpanSatuTP(mapelAktif, teks);
+          current.push({ id: `TP${current.length + 1}`, mapel: mapelAktif, teks });
         }
       }
+      persistScopedTpArray(selectedKelas, mapelAktif, current);
       openModalTP();
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
