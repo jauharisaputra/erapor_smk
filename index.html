@@ -702,8 +702,12 @@
         }
       });
       if (!s.absensi) s.absensi = { sakit: 0, izin: 0, alpa: 0 };
-      if (!Array.isArray(s.ekskul) || !s.ekskul.length) s.ekskul = [{ nama: "Pramuka", ket: "Mengikuti kegiatan dengan baik." }];
-      s.ekskul = s.ekskul.map(e => ({ nama: String(e.nama || "").trim(), ket: String(e.ket || "").trim() })).filter(e => e.nama && e.nama !== "-");
+      if (!Array.isArray(s.ekskul)) s.ekskul = [{ nama: "Pramuka", ket: "Mengikuti kegiatan dengan baik." }];
+      // Pertahankan baris kosong agar tombol "+ Tambah Ekstrakurikuler" tidak
+      // kehilangan baris baru saat form dirender ulang.
+      s.ekskul = s.ekskul
+        .map(e => ({ nama: String((e && e.nama) || "").trim(), ket: String((e && e.ket) || "").trim() }))
+        .filter(e => e.nama !== "-");
       if (!s.ekskul.length) s.ekskul = [{ nama: "", ket: "" }];
       if (!s.pkl) s.pkl = { mitra: "-", lokasi: "-", lama: "-", ket: "-" };
       if (s.catatanWalas === undefined) s.catatanWalas = "Tetap semangat belajar dan jaga kedisiplinan.";
@@ -2407,12 +2411,12 @@
                   <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-1.5">
                     <div class="flex gap-1 items-center">
                       <input list="daftar-ekskul-umum" type="text" value="${String(e.nama || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" onchange="updateEkskulEntry('${s.nis}', ${exIdx}, 'nama', this.value)" class="flex-1 min-w-0 px-2 py-1 border rounded text-xs font-medium" placeholder="Nama ekstrakurikuler">
-                      <button onclick="removeEkskulEntry('${s.nis}', ${exIdx})" class="px-2 py-1 text-rose-600 bg-rose-50 border border-rose-200 rounded text-[10px]" title="Hapus ekskul">Hapus</button>
+                      <button type="button" onclick="removeEkskulEntry('${s.nis}', ${exIdx})" class="px-2 py-1 text-rose-600 bg-rose-50 border border-rose-200 rounded text-[10px]" title="Hapus ekskul">Hapus</button>
                     </div>
                     <input type="text" value="${String(e.ket || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" onchange="updateEkskulEntry('${s.nis}', ${exIdx}, 'ket', this.value)" class="w-full px-2 py-1 border rounded text-xs text-slate-600" placeholder="Keterangan / predikat kegiatan">
                   </div>
                 `).join('')}
-                <button onclick="addEkskulEntry('${s.nis}')" class="w-full px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[10px] font-semibold">+ Tambah Ekstrakurikuler</button>
+                <button type="button" onclick="addEkskulEntry('${s.nis}')" class="w-full px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[10px] font-semibold">+ Tambah Ekstrakurikuler</button>
               </div>
             </td>
             <td class="p-3">
@@ -2481,9 +2485,18 @@
     }
 
     function addEkskulEntry(nis) {
-      const s = db.siswa.find(x => x.nis === nis); if (!s) return;
+      const s = db.siswa.find(x => String(x.nis) === String(nis));
+      if (!s) {
+        alert("Data siswa tidak ditemukan. Muat ulang daftar siswa lalu coba kembali.");
+        return;
+      }
+      if (!Array.isArray(s.ekskul)) s.ekskul = [];
       s.ekskul.push({ nama: "", ket: "" });
-      renderWalasInput(document.getElementById('main-content')); lucide.createIcons();
+      const container = document.getElementById('main-content');
+      if (container) {
+        renderWalasInput(container);
+        if (window.lucide && typeof lucide.createIcons === "function") lucide.createIcons();
+      }
     }
     function updateEkskulEntry(nis, idx, field, value) {
       const s = db.siswa.find(x => x.nis === nis); if (!s || !s.ekskul[idx]) return;
@@ -2713,14 +2726,29 @@
       const fase = struktur.tingkat === "X" ? "E" : "F";
       const labelBidang = struktur.tingkat === "X" ? "Program Keahlian" : "Konsentrasi Keahlian";
 
+      const isNilaiMapelTerisi = (data) => {
+        if (!data || data.nilai === null || data.nilai === undefined) return false;
+        const nilaiText = String(data.nilai).trim();
+        if (nilaiText === "" || nilaiText === "-" || nilaiText.toLowerCase() === "belum diisi") return false;
+        // Nilai default aplikasi adalah 0; anggap 0 sebagai belum diisi agar
+        // mata pelajaran baru tidak otomatis tampil sebagai nilai nol di rapor.
+        const nilaiAngka = Number(nilaiText.replace(",", "."));
+        if (Number.isFinite(nilaiAngka)) return nilaiAngka > 0;
+        return true;
+      };
+      const mapelTerisi = {
+        umum: struktur.umum.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
+        kejuruan: struktur.kejuruan.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
+        pilihan: [...struktur.pilihan, ...struktur.muatanLokal].filter(m => isNilaiMapelTerisi(s.nilaiMapel[m]))
+      };
       const renderRows = (list, startNo) => list.map((mapel, i) => {
-        const data = s.nilaiMapel[mapel] || { nilai: "-", deskripsi: "-" };
+        const data = s.nilaiMapel[mapel];
         return `
           <tr>
             <td class="border border-black px-2 py-1.5 text-center">${startNo + i}</td>
             <td class="border border-black px-2 py-1.5">${mapel}</td>
             <td class="border border-black px-2 py-1.5 text-center font-bold">${data.nilai}</td>
-            <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed">${data.deskripsi}</td>
+            <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed">${data.deskripsi || "-"}</td>
           </tr>
         `;
       }).join('');
@@ -2762,12 +2790,10 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">A. Kelompok Mata Pelajaran Umum</td></tr>
-              ${renderRows(struktur.umum, 1)}
-              <tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>
-              ${renderRows(struktur.kejuruan, 1)}
-              <tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>
-              ${renderRows([...struktur.pilihan, ...struktur.muatanLokal], 1)}
+              ${mapelTerisi.umum.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">A. Kelompok Mata Pelajaran Umum</td></tr>${renderRows(mapelTerisi.umum, 1)}` : ""}
+              ${mapelTerisi.kejuruan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>${renderRows(mapelTerisi.kejuruan, 1)}` : ""}
+              ${mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>${renderRows(mapelTerisi.pilihan, 1)}` : ""}
+              ${!mapelTerisi.umum.length && !mapelTerisi.kejuruan.length && !mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-3 text-center italic">Nilai mata pelajaran belum diisi.</td></tr>` : ""}
             </tbody>
           </table>
 
