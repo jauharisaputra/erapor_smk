@@ -607,7 +607,8 @@
         "Spreadsheet / Pengolah Angka",
         "Administrasi Infrastruktur Jaringan",
         "Administrasi Sistem Jaringan",
-        "Produk Kreatif & Pemrograman Jaringan"
+        "Produk Kreatif & Pemrograman Jaringan",
+        "Keamanan Jaringan"
       ]
     };
 
@@ -643,6 +644,7 @@
           NAMA_DASAR_PROGRAM[prodi]
         ];
         pilihan = ["Koding dan Kecerdasan Artifisial"];
+        if (prodi === "TKJ") pilihan.push("Keamanan Jaringan");
       } else if (tingkat === "XI") {
         kejuruan = [
           "Matematika",
@@ -2140,6 +2142,15 @@
           "mengonfigurasi routing, manajemen bandwidth, dan firewall pada infrastruktur jaringan",
           "menginstalasi dan mengelola layanan administrasi sistem jaringan berbasis server",
           "melakukan pemeliharaan dan pemecahan masalah (troubleshooting) konektivitas jaringan"
+        ]
+      },
+      "Keamanan Jaringan": {
+        cp: "Peserta didik mampu memahami dasar keamanan jaringan serta menerapkan konfigurasi dan pengujian pengamanan jaringan menggunakan perangkat MikroTik, layanan proxy, hotspot, dan pengamanan jaringan nirkabel sesuai modul praktikum Cyber Security Lab.",
+        atpTp: [
+          "menjelaskan dasar jaringan dan menyiapkan perangkat serta koneksi menggunakan RouterBoard MikroTik",
+          "mengonfigurasi Web Proxy Server untuk menerapkan pembatasan akses situs web (domain) dan file berdasarkan ekstensi",
+          "membangun autentikasi pengguna melalui Hotspot serta menerapkan manajemen bandwidth menggunakan Simple Queue",
+          "mengamankan jaringan nirkabel dengan konfigurasi Access Point, enkripsi WPA2-PSK, MAC Filtering (Access List), dan isolasi lalu lintas WLAN dari LAN"
         ]
       },
       "Kreativitas, Inovasi, dan Kewirausahaan": {
