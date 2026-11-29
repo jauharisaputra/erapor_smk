@@ -1027,6 +1027,7 @@
               return s;
             });
           }
+          applyBiodata8335TKJ10();
           setSyncBadge('online', `Terhubung Sheets (${db.siswa.length} Siswa)`);
         } else {
           setSyncBadge('local', 'Gagal Muat Sheets');
@@ -2577,6 +2578,434 @@
 
     // ==================== VIEW 4: CETAK RAPOR RESMI (SAMPUL & BIODATA KELAS 10) ====================
     const BIODATA_STORAGE_KEY = 'erapor_biodata_siswa_v1';
+    // Data biodata kelas X TKJ dari MODEL 8335 SMK 2026-2027 FIX.
+    // Pencocokan dilakukan hanya menggunakan NIS; data yang sudah diisi operator
+    // dipertahankan kecuali nilai default bawaan aplikasi yang belum terverifikasi.
+    const BIODATA_8335_TKJ10 = {
+  "1429": {
+    "jenisKelamin": "L",
+    "tempatLahir": "BEKASI",
+    "tanggalLahir": "05 Januari 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "KU TJIN KONG",
+    "namaIbu": "MEINARNI SULIARSIH",
+    "alamat": "JL.DUSUNS MAKRAGA ,PARIT BARU,SALATIGA",
+    "nisn": "0118990384",
+    "namaSumber": "ALVINO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1430": {
+    "jenisKelamin": "P",
+    "tempatLahir": "PARIT BARU",
+    "tanggalLahir": "05 Januari 2011",
+    "sekolahAsal": "SMPN 1 SALATIGA",
+    "agama": "BUDDHA",
+    "namaAyah": "TJONG PO SUN",
+    "namaIbu": "LAI SET FA",
+    "alamat": "DUSUN SELINDUNG SALATIGA",
+    "nisn": "0119795785",
+    "namaSumber": "ANITA",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1431": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "19 April 2010",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "KRISTEN",
+    "namaAyah": "LO SIN ON",
+    "namaIbu": "NATALIA",
+    "alamat": "JL.RAYA PARIT BARU",
+    "nisn": "0108077013",
+    "namaSumber": "ARIES FERNANDO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1432": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "25 Juni 2011",
+    "sekolahAsal": "SMPN 2 PEMNGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "TJHIN MUK LIN",
+    "namaIbu": "BONG CHUI MI",
+    "alamat": "PERAPAKAN TANJUNG",
+    "nisn": "0114451774",
+    "namaSumber": "ARWHEND",
+    "pekerjaanOrangTua": "PEDAGANG KECIL"
+  },
+  "1433": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "27 Juli 2010",
+    "sekolahAsal": "SMP EBEN HAEZER PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "FUK JI",
+    "namaIbu": "CHUI MI",
+    "alamat": "JL.SEJAHRTERA,DUSUN SEJAHTERA,PEMANGKAT KOTA, PEMANGKAT",
+    "nisn": "0106012244",
+    "namaSumber": "BILLY",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1434": {
+    "jenisKelamin": "P",
+    "tempatLahir": "PARIT BARU",
+    "tanggalLahir": "21 April 2011",
+    "sekolahAsal": "SMPN 2 SALATIGA",
+    "agama": "BUDDHA",
+    "namaAyah": "HON TJIN FUI",
+    "namaIbu": "BONG JIU CU",
+    "alamat": "DUSUN SUTERA",
+    "nisn": "0117561910",
+    "namaSumber": "BONG JESIKA",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1435": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "12 Desember 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "ON KHIM",
+    "namaIbu": "SURIANA ARISTA",
+    "alamat": "JL.RAYA SEBANGKAU,DUSUN SEBANGKAU,SEBATUAN,PEMANGKAT",
+    "nisn": "0116955936",
+    "namaSumber": "DAVID BRANSON",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1436": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SELAKAU",
+    "tanggalLahir": "17 Oktober 2010",
+    "sekolahAsal": "SMPN 1 SELAKAU",
+    "agama": "BUDDHA",
+    "namaAyah": "LIU A KIONG",
+    "namaIbu": "LIE SIAU FONG",
+    "alamat": "SUNGAI NYIRIH",
+    "nisn": "0105875586",
+    "namaSumber": "DIKSON",
+    "pekerjaanOrangTua": "NELAYAN"
+  },
+  "1437": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "07 Agustus 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "NYIT KHONG",
+    "namaIbu": "YULIANA",
+    "alamat": "JL. JEMBATAN PUTIH",
+    "nisn": "0116545965",
+    "namaSumber": "EDVINDO",
+    "pekerjaanOrangTua": "KARYAWAN SWASTA"
+  },
+  "1438": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "06 Mei 2010",
+    "sekolahAsal": "SMP EBEN HAEZER PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "ANDY",
+    "namaIbu": "HON SIAU FUN",
+    "alamat": "JL.PEMBANGUNAN LONAM",
+    "nisn": "0107281498",
+    "namaSumber": "ERIC HON",
+    "pekerjaanOrangTua": "LAIN-LAIN"
+  },
+  "1439": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "18 Juni 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "LIM JAN KONG",
+    "namaIbu": "WIWI KUSNIAWATI",
+    "alamat": "JL. MOHD SOHOR",
+    "nisn": "0114613629",
+    "namaSumber": "ERIC JENSENS",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1440": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "24 Mei 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "TJI FONG",
+    "namaIbu": "SUSANTI",
+    "alamat": "DUSUN SEI LAKUM",
+    "nisn": "0116368663",
+    "namaSumber": "FELIX",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1441": {
+    "jenisKelamin": "L",
+    "tempatLahir": "JAKARTA",
+    "tanggalLahir": "23 November 2010",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "BUI SIONG",
+    "namaIbu": "TJHIN VINA",
+    "alamat": "DUSUN SUTERA DESA PARIT BARU",
+    "nisn": "0106961133",
+    "namaSumber": "FELIX ALVARO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1442": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SELAKAU",
+    "tanggalLahir": "26 Januari 2010",
+    "sekolahAsal": "SMPN 1 SELAKAU",
+    "agama": "BUDDHA",
+    "namaAyah": "BONG KET LONG",
+    "namaIbu": "TINI",
+    "alamat": "DUSUN PERMAI",
+    "nisn": "0104334471",
+    "namaSumber": "FRANSISCO JUVINDO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1443": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SUNGAI NYIRIH",
+    "tanggalLahir": "09 Februari 2011",
+    "sekolahAsal": "SMPN 1 SELAKAU",
+    "agama": "BUDDHA",
+    "namaAyah": "CIN TET NYAN",
+    "namaIbu": "YOLENTA",
+    "alamat": "JL.RAYA SUNGAI NYIRIH,SEKUNANG,SUNGAI NYIRIH,SELAKAU",
+    "nisn": "0113155056",
+    "namaSumber": "HENDRI",
+    "pekerjaanOrangTua": "DINA"
+  },
+  "1444": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SEBANGKAU",
+    "tanggalLahir": "08 Agustus 2009",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "LAY SYAK FUI",
+    "namaIbu": "NAVIYANTI",
+    "alamat": "DUSUN PANTURA",
+    "nisn": "0092550081",
+    "namaSumber": "HENDY SIWANTO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1445": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SAMBAS",
+    "tanggalLahir": "20 Mei 2011",
+    "sekolahAsal": "SMPN 4 SELAKAU",
+    "agama": "BUDDHA",
+    "namaAyah": "LIU SJAK FO",
+    "namaIbu": "CHU FUI FUI",
+    "alamat": "SELINDUNG,RT/RW.011,OO6,TWI MENTIBAR, SELAKAU",
+    "nisn": "011235915",
+    "namaSumber": "IRFAN",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1446": {
+    "jenisKelamin": "L",
+    "tempatLahir": "BEKASI",
+    "tanggalLahir": "26 Juli 2011",
+    "sekolahAsal": "SMP KRISTEN MARANATHA PONTIANAK",
+    "agama": "BUDDHA",
+    "namaAyah": "TJHIE JIE KONG ALIAS HERMANTO",
+    "namaIbu": "EUW TJAU LIAN",
+    "alamat": "PARIT BARU",
+    "nisn": "0114320832",
+    "namaSumber": "KEVIN KERUN CU",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1447": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "31 Desember 2009",
+    "sekolahAsal": "SMP EBEN HAEZER PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "DAVID",
+    "namaIbu": "FUN FUN",
+    "alamat": "JL. MOHD SOHOR",
+    "nisn": "0086533617",
+    "namaSumber": "LEO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1448": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "05 Desember 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "BUN KIAN SIN",
+    "namaIbu": "SUI SIAN",
+    "alamat": "JL. RAYA PARIT BARU",
+    "nisn": "0113004649",
+    "namaSumber": "LIM FINDY",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1449": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PONTIANAK",
+    "tanggalLahir": "12 Januari 2012",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "HERRY",
+    "namaIbu": "JULIATI",
+    "alamat": "JL. PEMBANGUNAN",
+    "nisn": "0121069176",
+    "namaSumber": "LUIS FERNANDO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1450": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SELAKAU",
+    "tanggalLahir": "14 Oktober 2011",
+    "sekolahAsal": "SMP KARUNIA",
+    "agama": "ISLAM",
+    "namaAyah": "EDI SANJAYA",
+    "namaIbu": "TARSIMI",
+    "alamat": "JL.SIAGA,,MAKRAGA, PARIT BARU,SALATIGA",
+    "nisn": "0117848824",
+    "namaSumber": "MARVELLS CANDRA KIRANA",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1451": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PEMANGKAT",
+    "tanggalLahir": "03 Maret 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "BUDDHA",
+    "namaAyah": "JUN KHIONG",
+    "namaIbu": "BUN SIAT FUNG",
+    "alamat": "JL. M SOHOR",
+    "nisn": "0111233539",
+    "namaSumber": "MICHEL PRANATA",
+    "pekerjaanOrangTua": "KARYAWAN SWASTA"
+  },
+  "1452": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SERUNAI",
+    "tanggalLahir": "15 April 2011",
+    "sekolahAsal": "SMPN  2 SEMPARUK",
+    "agama": "BUDDHA",
+    "namaAyah": "EW JAN KHIAN",
+    "namaIbu": "BUN MIAU FAN",
+    "alamat": "DUSUN KAMBOJA",
+    "nisn": "0117365597",
+    "namaSumber": "REYNALDO",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1453": {
+    "jenisKelamin": "L",
+    "tempatLahir": "BEKASI",
+    "tanggalLahir": "21 November 2010",
+    "sekolahAsal": "SMPN 1 SELAKAU",
+    "agama": "BUDDHA",
+    "namaAyah": "LUKITO",
+    "namaIbu": "RITA MARIA TANIA",
+    "alamat": "DUSUN SUNGAI RUSA, SUNGAI RUSA, SELAKAU",
+    "nisn": "01019767715",
+    "namaSumber": "RYONNEL ALTALU BONG",
+    "pekerjaanOrangTua": "BURUH"
+  },
+  "1454": {
+    "jenisKelamin": "L",
+    "tempatLahir": "PARIT BARU",
+    "tanggalLahir": "21 Mei 2011",
+    "sekolahAsal": "SMPN 3 SALATIGA",
+    "agama": "BUDDHA",
+    "namaAyah": "LIM JAN CHOI",
+    "namaIbu": "BONG LIE KHIM",
+    "alamat": "DUSUN SUTERA PARIT BARU",
+    "nisn": "0118522396",
+    "namaSumber": "SURIANTO",
+    "pekerjaanOrangTua": "WIRASWASTA"
+  },
+  "1455": {
+    "jenisKelamin": "L",
+    "tempatLahir": "SUNGAI NYIRIH",
+    "tanggalLahir": "10 Maret 2011",
+    "sekolahAsal": "SMPN 12 SINGKAWANG",
+    "agama": "BUDDHA",
+    "namaAyah": "BONG KET PO",
+    "namaIbu": "MARLINI",
+    "alamat": "SUNGAI RUSA",
+    "nisn": "0113021217",
+    "namaSumber": "WILLY ANDREAN",
+    "pekerjaanOrangTua": "PETANI"
+  },
+  "1456": {
+    "jenisKelamin": "L",
+    "tempatLahir": "JAKARTA",
+    "tanggalLahir": "24 Februari 2011",
+    "sekolahAsal": "SMPS FILADELFIA PEMANGKAT",
+    "agama": "KRISTEN",
+    "namaAyah": "TJIU JOON PENN",
+    "namaIbu": "HIU FUI FUI",
+    "alamat": "JL.TERIGAS ( GERBANG NAGA)",
+    "nisn": "0116344881",
+    "namaSumber": "YUVICH LIU",
+    "pekerjaanOrangTua": "NELAYAN"
+  }
+};
+
+    function isBiodataKosong(value) {
+      const v = String(value ?? "").trim();
+      return !v || v === "-" || v.toLowerCase() === "belum diisi";
+    }
+
+    function applyBiodata8335TKJ10() {
+      let updated = 0;
+      db.siswa.forEach(s => {
+        const key = String(s.nis || "").trim();
+        const src = BIODATA_8335_TKJ10[key];
+        if (!src || !isKelasSepuluh(s.kelas)) return;
+        ensureSiswaDefaults(s);
+        let changed = false;
+        if (isBiodataKosong(s.nisn) && src.nisn) { s.nisn = src.nisn; changed = true; }
+        if (isBiodataKosong(s.nama) && src.namaSumber) { s.nama = src.namaSumber; changed = true; }
+        const b = s.biodata;
+        const fields = {
+          tempatLahir: src.tempatLahir,
+          tanggalLahir: src.tanggalLahir,
+          jenisKelamin: src.jenisKelamin === "L" ? "Laki-laki" : (src.jenisKelamin === "P" ? "Perempuan" : ""),
+          sekolahAsal: src.sekolahAsal,
+          namaAyah: src.namaAyah,
+          namaIbu: src.namaIbu,
+          alamatSiswa: src.alamat,
+          alamatOrtu: src.alamat
+        };
+        Object.entries(fields).forEach(([field, value]) => {
+          if (value && (isBiodataKosong(b[field]) || b[field] === "1" && field === "anakKe")) {
+            b[field] = value;
+            changed = true;
+          }
+        });
+        // Agama pada objek default lama diisi "Kristen" otomatis oleh aplikasi,
+        // sehingga ganti dengan data sumber 8335 jika belum ada data biodata lokal.
+        const localMap = (() => {
+          try { return JSON.parse(localStorage.getItem(BIODATA_STORAGE_KEY) || "{}"); }
+          catch (_) { return {}; }
+        })();
+        const hasSavedBio = !!localMap[key];
+        if (src.agama && (!hasSavedBio || isBiodataKosong(b.agama))) {
+          if (b.agama !== src.agama) { b.agama = src.agama; changed = true; }
+        }
+        // Jangan tampilkan nilai contoh bawaan aplikasi seolah-olah data resmi.
+        // Data yang tidak ada di MODEL 8335 tetap ditandai belum tersedia.
+        if (!hasSavedBio) {
+          ["statusKeluarga", "anakKe", "teleponSiswa", "teleponOrtu",
+           "pekerjaanAyah", "pekerjaanIbu", "namaWali", "alamatWali",
+           "teleponWali", "pekerjaanWali"].forEach(field => {
+            if (b[field] && b[field] !== "-") { b[field] = "-"; changed = true; }
+          });
+          if (b.diterimaTanggal === "15 Juli 2026") { b.diterimaTanggal = "-"; changed = true; }
+        }
+        if (changed) updated++;
+      });
+      if (updated) saveBiodataLocal();
+      return updated;
+    }
+
 
     function loadBiodataLocal() {
       try {
@@ -2607,6 +3036,7 @@
     }
 
     loadBiodataLocal();
+    applyBiodata8335TKJ10();
 
     function isKelasSepuluh(kelas) {
       const k = String(kelas || "").trim().toUpperCase();
@@ -2729,12 +3159,7 @@
       const isNilaiMapelTerisi = (data) => {
         if (!data || data.nilai === null || data.nilai === undefined) return false;
         const nilaiText = String(data.nilai).trim();
-        if (nilaiText === "" || nilaiText === "-" || nilaiText.toLowerCase() === "belum diisi") return false;
-        // Nilai default aplikasi adalah 0; anggap 0 sebagai belum diisi agar
-        // mata pelajaran baru tidak otomatis tampil sebagai nilai nol di rapor.
-        const nilaiAngka = Number(nilaiText.replace(",", "."));
-        if (Number.isFinite(nilaiAngka)) return nilaiAngka > 0;
-        return true;
+        return nilaiText !== "" && nilaiText !== "-" && nilaiText.toLowerCase() !== "belum diisi";
       };
       const mapelTerisi = {
         umum: struktur.umum.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
@@ -4400,6 +4825,7 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
     function applyImportedSiswaToLocal() {
       if (!parsedImportSiswa.length) return;
       db.siswa = parsedImportSiswa.map(s => ensureSiswaDefaults({ ...s }));
+      applyBiodata8335TKJ10();
       selectedKelas = db.siswa[0].kelas;
       setSyncBadge('online', `${db.siswa.length} Siswa Dimuat`);
       alert(`Berhasil memuat ${db.siswa.length} siswa ke aplikasi! Silakan cek menu Dashboard, Nilai Akademik, atau Cetak Rapor.`);
