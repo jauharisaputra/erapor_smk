@@ -3158,9 +3158,28 @@
       const labelBidang = struktur.tingkat === "X" ? "Program Keahlian" : "Konsentrasi Keahlian";
 
       const isNilaiMapelTerisi = (data) => {
-        if (!data || data.nilai === null || data.nilai === undefined) return false;
-        const nilaiText = String(data.nilai).trim();
-        return nilaiText !== "" && nilaiText !== "-" && nilaiText.toLowerCase() !== "belum diisi";
+        // Mapel yang tidak memiliki objek nilai (dihapus) tidak dicetak.
+        if (!data || typeof data !== "object") return false;
+
+        const isValidEnteredScore = (value) => {
+          if (value === null || value === undefined || String(value).trim() === "") return false;
+          const text = String(value).trim().replace(",", ".");
+          if (text === "-" || text.toLowerCase() === "belum diisi") return false;
+          const number = Number(text);
+          // Nilai 0 merupakan nilai default dan juga hasil tombol Reset.
+          // Karena tidak ada penanda terpisah antara nilai 0 yang disengaja
+          // dan nilai reset, 0 diperlakukan sebagai belum diisi.
+          return Number.isFinite(number) && number > 0;
+        };
+
+        if (isValidEnteredScore(data.nilai)) return true;
+
+        // Beberapa data lama menyimpan komponen asesmen tanpa nilai akhir.
+        // Tampilkan mapel hanya jika setidaknya satu komponen benar-benar berisi nilai > 0.
+        const formatif = Array.isArray(data.formatif) ? data.formatif : [];
+        const sumatif = Array.isArray(data.sumatifLingkup) ? data.sumatifLingkup : [];
+        return [...formatif, ...sumatif].some(isValidEnteredScore)
+          || isValidEnteredScore(data.sumatifAkhir);
       };
       const mapelTerisi = {
         umum: struktur.umum.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
