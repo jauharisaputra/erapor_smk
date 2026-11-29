@@ -898,26 +898,44 @@
       };
     }
 
-    function compressImageDataUrl(file, maxWidth, maxHeight, callback) {
+    function compressImageDataUrl(file, maxWidth, maxHeight, callback, onError) {
+      const fail = (message) => {
+        console.error("Gagal memproses gambar:", message);
+        if (typeof onError === "function") onError(message);
+        else alert(message || "Gambar tidak dapat diproses. Gunakan PNG atau JPG.");
+      };
+      if (!file) return fail("Tidak ada file gambar yang dipilih.");
+      if (file.type && !/^image\//i.test(file.type)) {
+        return fail("File harus berupa gambar PNG, JPG, atau format gambar yang didukung browser.");
+      }
       const reader = new FileReader();
+      reader.onerror = () => fail("File tidak dapat dibaca. Coba pilih gambar lain.");
       reader.onload = function(ev) {
         const img = new Image();
+        img.onerror = () => fail("Format gambar belum didukung browser ini. Jika foto dari iPhone berformat HEIC, ubah ke JPG/PNG lalu unggah kembali.");
         img.onload = function() {
-          let w = img.width;
-          let h = img.height;
-          if (w > maxWidth || h > maxHeight) {
-            const ratio = Math.min(maxWidth / w, maxHeight / h);
-            w = Math.round(w * ratio);
-            h = Math.round(h * ratio);
+          try {
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (!w || !h) return fail("Ukuran gambar tidak valid.");
+            if (w > maxWidth || h > maxHeight) {
+              const ratio = Math.min(maxWidth / w, maxHeight / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return fail("Browser tidak dapat membuat kanvas gambar.");
+            ctx.clearRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL("image/png");
+            if (!dataUrl || dataUrl === "data:,") return fail("Gambar terlalu besar atau gagal dikonversi.");
+            callback(dataUrl);
+          } catch (err) {
+            fail("Gagal mengolah gambar: " + (err && err.message ? err.message : "kesalahan tidak diketahui"));
           }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.clearRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          // Simpan sebagai PNG agar transparansi tanda tangan tetap terjaga
-          callback(canvas.toDataURL('image/png'));
         };
         img.src = ev.target.result;
       };
@@ -3375,19 +3393,28 @@
     }
 
     function handleUploadFotoSiswa(event, nis) {
-      const file = event.target.files[0];
+      const input = event && event.target;
+      const file = input && input.files && input.files[0];
       if (!file) return;
-      const s = db.siswa.find(x => x.nis === nis);
-      if (!s) return;
+      const s = db.siswa.find(x => String(x.nis) === String(nis));
+      if (!s) {
+        if (input) input.value = "";
+        alert("Data siswa tidak ditemukan.");
+        return;
+      }
       ensureSiswaDefaults(s);
       compressImageDataUrl(file, 240, 320, (dataUrl) => {
         s.biodata.foto = dataUrl;
         saveBiodataLocal();
+        if (input) input.value = "";
         renderCetakRapor(document.getElementById('main-content'));
         const sel = document.getElementById('select-siswa-rapor');
         if (sel) sel.value = nis;
         updatePreviewRapor(nis);
-        lucide.createIcons();
+        if (window.lucide) lucide.createIcons();
+      }, (message) => {
+        if (input) input.value = "";
+        alert(message);
       });
     }
 
@@ -3499,9 +3526,9 @@
                 </div>
                 <div class="flex flex-wrap justify-center gap-1.5">
                   <input type="file" id="upload-foto-siswa-input" accept="image/*" onchange="handleUploadFotoSiswa(event, document.getElementById('select-siswa-rapor').value)" class="hidden">
-                  <label for="upload-foto-siswa-input" class="cursor-pointer px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1">
+                  <button type="button" onclick="openImagePicker('upload-foto-siswa-input')" class="cursor-pointer px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1">
                     <i data-lucide="camera" class="w-3.5 h-3.5"></i> Upload Foto
-                  </label>
+                  </button>
                   ${activeBio.foto ? `
                     <button type="button" onclick="hapusFotoSiswa(document.getElementById('select-siswa-rapor').value)" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold">
                       Hapus
@@ -3634,9 +3661,9 @@
                         : `<span class="text-[11px] text-slate-400">Belum ada TTD Kepsek</span>`}
                     </div>
                     <input type="file" id="upload-ttd-kepsek" accept="image/*" onchange="handleUploadTtd(event, 'kepsek')" class="hidden">
-                    <label for="upload-ttd-kepsek" class="cursor-pointer inline-block px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold">
+                    <button type="button" onclick="openImagePicker('upload-ttd-kepsek')" class="cursor-pointer inline-block px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold">
                       Unggah TTD Kepsek
-                    </label>
+                    </button>
                   </div>
                   <div class="border border-dashed border-slate-300 rounded-lg p-2 text-center bg-slate-50">
                     <div class="h-14 flex items-center justify-center mb-1">
@@ -3646,9 +3673,9 @@
                     </div>
                     <div class="flex items-center justify-center gap-1">
                       <input type="file" id="upload-stempel-sekolah" accept="image/*" onchange="handleUploadTtd(event, 'stempel')" class="hidden">
-                      <label for="upload-stempel-sekolah" class="cursor-pointer inline-block px-2.5 py-1 bg-slate-700 hover:bg-slate-800 text-white rounded text-[11px] font-semibold">
+                      <button type="button" onclick="openImagePicker('upload-stempel-sekolah')" class="cursor-pointer inline-block px-2.5 py-1 bg-slate-700 hover:bg-slate-800 text-white rounded text-[11px] font-semibold">
                         Unggah Stempel
-                      </label>
+                      </button>
                       ${db.sekolah.stempelSekolah ? `<button onclick="hapusStempelSekolah()" class="px-1.5 py-1 bg-rose-100 text-rose-700 rounded text-[10px] font-bold" title="Hapus Stempel">×</button>` : ''}
                     </div>
                   </div>
@@ -3661,7 +3688,7 @@
                       <button type="button" onclick="saveSignPad('pad-kepsek', 'kepsek')" class="text-blue-700 font-bold hover:underline">Pakai Goresan Ini</button>
                     </div>
                   </div>
-                  <canvas id="pad-kepsek" width="320" height="72" class="w-full h-[72px] bg-white border border-slate-300 rounded cursor-crosshair touch-none"></canvas>
+                  <canvas id="pad-kepsek" width="320" height="72" class="w-full h-[90px] sm:h-[72px] bg-white border border-slate-300 rounded cursor-crosshair touch-none select-none" style="touch-action:none;-webkit-user-select:none;user-select:none;"></canvas>
                 </div>
               </div>
 
@@ -3689,9 +3716,9 @@
                         : `<span class="text-[11px] text-slate-400">Belum ada TTD Walas</span>`}
                     </div>
                     <input type="file" id="upload-ttd-walas" accept="image/*" onchange="handleUploadTtd(event, 'walas')" class="hidden">
-                    <label for="upload-ttd-walas" class="cursor-pointer inline-block px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold">
+                    <button type="button" onclick="openImagePicker('upload-ttd-walas')" class="cursor-pointer inline-block px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold">
                       Unggah TTD Walas
-                    </label>
+                    </button>
                   </div>
                   <div class="border border-slate-200 rounded-lg p-2 bg-slate-50 flex flex-col justify-between">
                     <div>
@@ -3709,7 +3736,7 @@
                       <button type="button" onclick="saveSignPad('pad-walas', 'walas')" class="text-emerald-700 font-bold hover:underline">Pakai Goresan Ini</button>
                     </div>
                   </div>
-                  <canvas id="pad-walas" width="320" height="72" class="w-full h-[72px] bg-white border border-slate-300 rounded cursor-crosshair touch-none"></canvas>
+                  <canvas id="pad-walas" width="320" height="72" class="w-full h-[90px] sm:h-[72px] bg-white border border-slate-300 rounded cursor-crosshair touch-none select-none" style="touch-action:none;-webkit-user-select:none;user-select:none;"></canvas>
                 </div>
               </div>
             </div>
@@ -3776,8 +3803,19 @@
       refreshCurrentRaporPreview();
     }
 
+    function openImagePicker(inputId) {
+      const input = document.getElementById(inputId);
+      if (!input) {
+        alert("Kontrol unggah tidak ditemukan. Muat ulang halaman lalu coba kembali.");
+        return;
+      }
+      // Dipanggil langsung dari tap pengguna agar pemilih file di iOS/Android terbuka.
+      input.click();
+    }
+
     function handleUploadTtd(event, target) {
-      const file = event.target.files[0];
+      const input = event && event.target;
+      const file = input && input.files && input.files[0];
       if (!file) return;
       compressImageDataUrl(file, 360, 160, (dataUrl) => {
         if (target === 'kepsek') {
@@ -3792,8 +3830,12 @@
         }
         db.sekolah.useDigitalSign = true;
         saveSekolahTtdLocal();
+        if (input) input.value = "";
         renderCetakRapor(document.getElementById('main-content'));
-        lucide.createIcons();
+        if (window.lucide) lucide.createIcons();
+      }, (message) => {
+        if (input) input.value = "";
+        alert(message);
       });
     }
 
@@ -3823,45 +3865,80 @@
     function initSignPad(canvasId) {
       const canvas = document.getElementById(canvasId);
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      if (canvas.dataset.signPadReady === "1") return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
       ctx.lineWidth = 2.2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#0f172a';
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#0f172a";
 
       let drawing = false;
+      let activePointerId = null;
+      canvas.style.touchAction = "none";
+      canvas.style.webkitUserSelect = "none";
+      canvas.style.userSelect = "none";
+      canvas.style.cursor = "crosshair";
+
       const getPos = (e) => {
         const rect = canvas.getBoundingClientRect();
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
         return {
-          x: (clientX - rect.left) * (canvas.width / rect.width),
-          y: (clientY - rect.top) * (canvas.height / rect.height)
+          x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * canvas.width / Math.max(rect.width, 1))),
+          y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * canvas.height / Math.max(rect.height, 1)))
         };
       };
-
       const startDraw = (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        if (drawing) return;
         drawing = true;
+        activePointerId = e.pointerId;
         const pos = getPos(e);
         ctx.beginPath();
         ctx.moveTo(pos.x, pos.y);
+        if (canvas.setPointerCapture && e.pointerId !== undefined) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        }
         if (e.cancelable) e.preventDefault();
       };
       const moveDraw = (e) => {
-        if (!drawing) return;
+        if (!drawing || (activePointerId !== null && e.pointerId !== activePointerId)) return;
         const pos = getPos(e);
         ctx.lineTo(pos.x, pos.y);
         ctx.stroke();
         if (e.cancelable) e.preventDefault();
       };
-      const endDraw = () => { drawing = false; };
+      const endDraw = (e) => {
+        if (!drawing) return;
+        if (e && activePointerId !== null && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+        drawing = false;
+        activePointerId = null;
+        ctx.closePath();
+      };
 
-      canvas.addEventListener('mousedown', startDraw);
-      canvas.addEventListener('mousemove', moveDraw);
-      window.addEventListener('mouseup', endDraw);
-      canvas.addEventListener('touchstart', startDraw, { passive: false });
-      canvas.addEventListener('touchmove', moveDraw, { passive: false });
-      canvas.addEventListener('touchend', endDraw);
+      if (window.PointerEvent) {
+        canvas.addEventListener("pointerdown", startDraw, { passive: false });
+        canvas.addEventListener("pointermove", moveDraw, { passive: false });
+        canvas.addEventListener("pointerup", endDraw);
+        canvas.addEventListener("pointercancel", endDraw);
+        canvas.addEventListener("lostpointercapture", endDraw);
+      } else {
+        canvas.addEventListener("mousedown", startDraw);
+        canvas.addEventListener("mousemove", moveDraw);
+        window.addEventListener("mouseup", endDraw);
+        canvas.addEventListener("touchstart", (e) => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          startDraw({ clientX: t.clientX, clientY: t.clientY, pointerId: 1, pointerType: "touch", cancelable: e.cancelable, preventDefault: () => e.preventDefault() });
+        }, { passive: false });
+        canvas.addEventListener("touchmove", (e) => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          moveDraw({ clientX: t.clientX, clientY: t.clientY, pointerId: 1, cancelable: e.cancelable, preventDefault: () => e.preventDefault() });
+        }, { passive: false });
+        canvas.addEventListener("touchend", () => endDraw());
+        canvas.addEventListener("touchcancel", () => endDraw());
+      }
+      canvas.dataset.signPadReady = "1";
     }
 
     function clearSignPad(canvasId) {
