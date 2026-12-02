@@ -10,6 +10,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- SheetJS (xlsx) untuk Impor File Excel Model 8335 -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
@@ -935,7 +936,7 @@
       };
     }
 
-    function compressImageDataUrl(file, maxWidth, maxHeight, callback, onError) {
+    function compressImageDataUrl(file, maxWidth, maxHeight, callback, onError, mime) {
       const fail = (message) => {
         console.error("Gagal memproses gambar:", message);
         if (typeof onError === "function") onError(message);
@@ -967,7 +968,7 @@
             if (!ctx) return fail("Browser tidak dapat membuat kanvas gambar.");
             ctx.clearRect(0, 0, w, h);
             ctx.drawImage(img, 0, 0, w, h);
-            const dataUrl = canvas.toDataURL("image/png");
+            const dataUrl = mime ? canvas.toDataURL(mime, 0.88) : canvas.toDataURL("image/png");
             if (!dataUrl || dataUrl === "data:,") return fail("Gambar terlalu besar atau gagal dikonversi.");
             callback(dataUrl);
           } catch (err) {
@@ -3569,6 +3570,61 @@
       });
     }
 
+    // ==================== IMPOR FOTO MASSAL (nama file = nama siswa) ====================
+    // Pilih banyak gambar sekaligus (atau satu file ZIP). Nama file harus sama dengan nama siswa, mis. "FELIX ALVARO.jpg".
+    async function handleImportFotoMassal(event) {
+      const input = event.target;
+      const dipilih = Array.from(input.files || []);
+      input.value = "";
+      if (!dipilih.length) return;
+      const kunci = v => String(v || "").replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/\s*\(\d+\)\s*$/, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+      try {
+        const berkas = [];
+        for (const f of dipilih) {
+          if (/\.zip$/i.test(f.name)) {
+            if (!window.JSZip) { alert("Pustaka ZIP belum termuat (perlu internet). Ekstrak file ZIP-nya dulu, lalu pilih semua gambar di dalamnya."); return; }
+            const zip = await JSZip.loadAsync(f);
+            const entri = Object.values(zip.files).filter(z => !z.dir && /\.(jpe?g|png|webp)$/i.test(z.name) && !/(^|\/)__MACOSX\//.test(z.name));
+            for (const z of entri) {
+              const blob = await z.async("blob");
+              berkas.push(new File([blob], z.name.split("/").pop(), { type: /\.png$/i.test(z.name) ? "image/png" : "image/jpeg" }));
+            }
+          } else if (/^image\//i.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name)) {
+            berkas.push(f);
+          }
+        }
+        if (!berkas.length) { alert("Tidak ada file gambar yang ditemukan."); return; }
+
+        const siswaList = getFilteredSiswa();
+        const peta = {};
+        siswaList.forEach(s => { peta[kunci(s.nama)] = s; });
+        const berhasil = [], tidakCocok = [], gagal = [];
+        const sudah = new Set();
+        for (const f of berkas) {
+          const s = peta[kunci(f.name)];
+          if (!s || sudah.has(s.nis)) { tidakCocok.push(f.name); continue; }
+          try {
+            const dataUrl = await new Promise((ok, err) => compressImageDataUrl(f, 240, 320, ok, err, "image/jpeg"));
+            ensureSiswaDefaults(s);
+            s.biodata.foto = dataUrl;
+            sudah.add(s.nis);
+            berhasil.push(s.nama);
+          } catch (e) { gagal.push(f.name); }
+        }
+        saveBiodataLocal();
+        renderCetakRapor(document.getElementById('main-content'));
+        if (window.lucide && typeof lucide.createIcons === "function") lucide.createIcons();
+        const tanpaFoto = siswaList.filter(s => !sudah.has(s.nis) && !(s.biodata && s.biodata.foto)).map(s => s.nama);
+        let pesan = `Impor foto kelas ${selectedKelas}: ${berhasil.length} foto terpasang.`;
+        if (tidakCocok.length) pesan += `\n\n${tidakCocok.length} file tidak cocok dengan nama siswa kelas ini (dilewati):\n${tidakCocok.join(", ")}`;
+        if (gagal.length) pesan += `\n\n${gagal.length} file gagal diproses: ${gagal.join(", ")}`;
+        if (tanpaFoto.length) pesan += `\n\n${tanpaFoto.length} siswa belum punya foto: ${tanpaFoto.join(", ")}`;
+        alert(pesan);
+      } catch (err) {
+        alert("Gagal mengimpor foto: " + (err && err.message ? err.message : err));
+      }
+    }
+
     function hapusFotoSiswa(nis) {
       const s = db.siswa.find(x => x.nis === nis);
       if (!s) return;
@@ -3629,6 +3685,10 @@
                 <button onclick="toggleBiodataK10Panel()" class="px-3.5 py-2.5 ${showBiodataK10Panel ? 'bg-indigo-700 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
                   <i data-lucide="id-card" class="w-4 h-4"></i> Sampul, Biodata &amp; Foto Siswa Kls 10
                 </button>
+                <button onclick="document.getElementById('foto-massal-input').click()" class="px-3.5 py-2.5 bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-300 rounded-lg text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="images" class="w-4 h-4"></i> Impor Foto Massal
+                </button>
+                <input type="file" id="foto-massal-input" accept=".zip,image/*" multiple class="hidden" onchange="handleImportFotoMassal(event)">
               ` : ''}
               <button onclick="toggleTtdPanel()" class="px-3.5 py-2.5 ${showTtdPanel ? 'bg-amber-600 text-white' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
                 <i data-lucide="pen-tool" class="w-4 h-4"></i> Tanda Tangan Digital (${hasKepsekTtd && hasWalasTtd ? 'Siap' : 'Atur'})
