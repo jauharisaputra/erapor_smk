@@ -1083,6 +1083,7 @@
               return s;
             });
           }
+          loadBiodataLocal();
           applyBiodata8335TKJ10();
           setSyncBadge('online', `Terhubung Sheets (${db.siswa.length} Siswa)`);
         } else {
@@ -5134,6 +5135,7 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
     function applyImportedSiswaToLocal() {
       if (!parsedImportSiswa.length) return;
       db.siswa = parsedImportSiswa.map(s => ensureSiswaDefaults({ ...s }));
+      loadBiodataLocal();
       applyBiodata8335TKJ10();
       selectedKelas = db.siswa[0].kelas;
       setSyncBadge('online', `${db.siswa.length} Siswa Dimuat`);
