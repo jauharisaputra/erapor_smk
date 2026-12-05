@@ -520,6 +520,16 @@
   <!-- ==================== JAVASCRIPT LOGIC ==================== -->
   <script>
     // URL Web App Google Apps Script (bisa diatur langsung di kode atau melalui menu Data Master)
+    // Kunci penyimpanan SMK dipisah dari e-Rapor SMP (kedua aplikasi satu domain github.io sehingga berbagi localStorage).
+    // Salin sekali dari kunci lama bersama agar foto/biodata/akun SMK yang sudah ada tidak hilang.
+    (function migrasiKunciSmk() {
+      try {
+        ['deleted_users_v1', 'edited_users_v1', 'sekolah_ttd_v1', 'penilaian_config_v1', 'biodata_siswa_v1'].forEach(function (short) {
+          var lama = 'erapor_' + short, baru = 'erapor_smk_' + short;
+          if (localStorage.getItem(baru) === null && localStorage.getItem(lama) !== null) localStorage.setItem(baru, localStorage.getItem(lama));
+        });
+      } catch (e) { console.warn('migrasi kunci SMK:', e); }
+    })();
     let GAS_WEB_APP_URL = localStorage.getItem('erapor_gas_url') || "https://script.google.com/macros/s/AKfycbx2hU0lg7XuMirqYzOqlhLp5StHiAzVgNpxDfY3Bt2H1EwDRdOrbNdihaDJCtx0tK9A5w/exec";
 
     let currentUser = null;
@@ -798,8 +808,8 @@
       if (m && !m.deskripsi) m.deskripsi = generateDeskripsi(m.tercapai, m.perluBimbingan);
     });
 
-    const DELETED_USERS_STORAGE_KEY = 'erapor_deleted_users_v1';
-    const EDITED_USERS_STORAGE_KEY = 'erapor_edited_users_v1';
+    const DELETED_USERS_STORAGE_KEY = 'erapor_smk_deleted_users_v1';
+    const EDITED_USERS_STORAGE_KEY = 'erapor_smk_edited_users_v1';
 
     function getDeletedUsernamesLocal() {
       try {
@@ -863,7 +873,7 @@
 
     applyLocalUserOverridesToDb();
 
-    const SEKOLAH_TTD_STORAGE_KEY = 'erapor_sekolah_ttd_v1';
+    const SEKOLAH_TTD_STORAGE_KEY = 'erapor_smk_sekolah_ttd_v1';
 
     function loadSekolahTtdLocal() {
       try {
@@ -1039,6 +1049,7 @@
               mapel: String(t.mapel || "Dasar-Dasar Kejuruan"),
               teks: String(t.deskripsi_tp)
             }));
+            loadTpScopeLocal();
           }
           if (json.data.siswa && json.data.siswa.length > 0) {
             const nilaiRows = json.data.nilai || [];
@@ -1243,7 +1254,8 @@
         { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', roles: ['guru', 'walas', 'admin'] },
         { id: 'input-nilai', label: 'Nilai Akademik & TP', icon: 'edit-3', roles: ['guru', 'walas', 'admin'] },
         { id: 'walas-input', label: 'Absensi, Ekskul & PKL', icon: 'clipboard-check', roles: ['walas', 'admin'] },
-        { id: 'cetak-rapor', label: 'Cetak Rapor & Leger', icon: 'printer', roles: ['walas', 'admin'] },
+        { id: 'leger', label: 'Leger Nilai & Peringkat', icon: 'table-2', roles: ['guru', 'walas', 'admin'] },
+        { id: 'cetak-rapor', label: 'Cetak Rapor', icon: 'printer', roles: ['walas', 'admin'] },
         { id: 'akun-guru', label: 'Akun Guru & Wali Kelas', icon: 'users', roles: ['admin'] },
         { id: 'data-master', label: 'Impor Model 8335 & Server', icon: 'upload-cloud', roles: ['admin'] }
       ];
@@ -1276,6 +1288,7 @@
         'dashboard': 'Dashboard e-Rapor SMK',
         'input-nilai': 'Input Nilai Akhir & Capaian Kompetensi',
         'walas-input': 'Input Data Wali Kelas (Absensi, Ekskul, PKL)',
+        'leger': 'Leger Nilai Kelas & Peringkat',
         'cetak-rapor': 'Pratinjau & Cetak Rapor Kurikulum Merdeka',
         'akun-guru': 'Daftar & Bagikan Akun Guru / Wali Kelas',
         'data-master': 'Impor Excel Model 8335 & Konfigurasi Google Sheets'
@@ -1286,6 +1299,7 @@
       if (tabId === 'dashboard') renderDashboard(content);
       if (tabId === 'input-nilai') renderInputNilai(content);
       if (tabId === 'walas-input') renderWalasInput(content);
+      if (tabId === 'leger') renderLeger(content);
       if (tabId === 'cetak-rapor') renderCetakRapor(content);
       if (tabId === 'akun-guru') renderAkunGuru(content);
       if (tabId === 'data-master') renderDataMaster(content);
@@ -1368,7 +1382,7 @@
     }
 
     // ==================== VIEW 2: INPUT NILAI & TP (FLEKSIBEL PER GURU, KKM, BOBOT & JUMLAH TP) ====================
-    const PENILAIAN_CONFIG_KEY = 'erapor_penilaian_config_v1';
+    const PENILAIAN_CONFIG_KEY = 'erapor_smk_penilaian_config_v1';
     let penilaianConfigMap = {};
     try {
       const rawCfg = localStorage.getItem(PENILAIAN_CONFIG_KEY);
@@ -1379,6 +1393,70 @@
       try {
         localStorage.setItem(PENILAIAN_CONFIG_KEY, JSON.stringify(penilaianConfigMap));
       } catch (e) { console.warn("Gagal simpan config penilaian:", e); }
+    }
+
+    // ---- Penyimpanan TP per guru + kelas + mapel (agar tidak hilang saat halaman dimuat ulang) ----
+    const TP_SCOPE_KEY = 'erapor_smk_tp_scope_v1';
+    function saveTpScopeLocal() {
+      try { localStorage.setItem(TP_SCOPE_KEY, JSON.stringify(db.tpList.filter(t => t.teacherKey))); }
+      catch (e) { console.warn("Gagal simpan TP lokal:", e); }
+    }
+    function loadTpScopeLocal() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(TP_SCOPE_KEY) || '[]');
+        if (!Array.isArray(raw)) return;
+        db.tpList = db.tpList.filter(t => !t.teacherKey).concat(raw.filter(t => t && t.teacherKey && t.mapel && t.teks));
+      } catch (e) { console.warn("Gagal muat TP lokal:", e); }
+    }
+    loadTpScopeLocal();
+
+    // ---- TP otomatis sama untuk kelas sejenjang (mis. X OTKP -> X AKL, X TKJ) ----
+    const TP_SAMAKAN_KEY = 'erapor_smk_tp_samakan_v1';
+    function tpSamakanAktif() { try { return localStorage.getItem(TP_SAMAKAN_KEY) !== '0'; } catch (_) { return true; } }
+    function setTpSamakan(on) { try { localStorage.setItem(TP_SAMAKAN_KEY, on ? '1' : '0'); } catch (_) {} openModalTP(); }
+    function kelasSejenjangLain(kelas, mapel) {
+      const kKey = String(kelas || '').trim().toUpperCase();
+      const semua = getDaftarKelas();
+      if (!kKey || !semua.some(k => String(k).trim().toUpperCase() === kKey)) return [];
+      const tingkat = detectTingkatKelas(kKey);
+      return semua.filter(k => String(k).trim().toUpperCase() !== kKey && detectTingkatKelas(k) === tingkat
+        && (!mapel || getMapelForContext(`${k}`).includes(mapel)));
+    }
+    function tpTeksScope(tKey, mapel, kKey) {
+      return db.tpList.filter(tp =>
+        tp.mapel === mapel && (tp.teacherKey || '').toLowerCase() === tKey && (tp.kelas || '').toUpperCase() === kKey
+      ).map(tp => tp.teks);
+    }
+    function tulisTpScope(tKey, kKey, mapel, daftarTeks) {
+      db.tpList = db.tpList.filter(tp => !(
+        tp.mapel === mapel && (tp.teacherKey || '').toLowerCase() === tKey && (tp.kelas || '').toUpperCase() === kKey
+      ));
+      daftarTeks.forEach((teks, idx) => db.tpList.push({ id: `TP${idx + 1}`, mapel, teks, teacherKey: tKey, kelas: kKey }));
+      const cfg = getPenilaianConfig(kKey, mapel, tKey);
+      cfg.jumlahTp = Math.max(1, daftarTeks.length);
+    }
+    // paksa=false: hanya kelas yang TP-nya masih kosong atau masih sama dengan TP lama
+    function terapkanTpKeKelasSejenjang(kelas, mapel, tKey, tpBaru, tpLama, paksa) {
+      const hasil = [];
+      kelasSejenjangLain(kelas, mapel).forEach(sib => {
+        const sKey = String(sib).trim().toUpperCase();
+        const ada = tpTeksScope(tKey, mapel, sKey);
+        const sama = ada.length === tpLama.length && ada.every((t, i) => t === tpLama[i]);
+        if (paksa || ada.length === 0 || sama) { tulisTpScope(tKey, sKey, mapel, tpBaru); hasil.push(sib); }
+      });
+      if (hasil.length) { savePenilaianConfigLocal(); saveTpScopeLocal(); }
+      return hasil;
+    }
+    function salinTpKeKelasSejenjang() {
+      const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
+      const tKey = getActiveTeacherKey();
+      const sib = kelasSejenjangLain(selectedKelas, mapelAktif);
+      if (!sib.length) { alert("Tidak ada kelas lain pada jenjang yang sama yang memiliki mapel ini."); return; }
+      if (!confirm(`Salin daftar TP ${mapelAktif} dari ${selectedKelas} ke ${sib.join(', ')}?\nTP milik Anda di kelas tersebut akan DITIMPA.`)) return;
+      const tp = getTpListForScope(selectedKelas, mapelAktif, tKey).map(t => t.teks);
+      const hasil = terapkanTpKeKelasSejenjang(selectedKelas, mapelAktif, tKey, tp, [], true);
+      alert(`TP berhasil disalin ke: ${hasil.join(', ')}.`);
+      openModalTP();
     }
 
     function getActiveTeacherKey() {
@@ -1450,6 +1528,21 @@
         (tp.kelas || '').toUpperCase() === kKey
       );
 
+      // 1b. Kelas ini belum punya TP sendiri, tetapi kelas sejenjang (mis. X OTKP) sudah: ikuti TP tersebut
+      if (!scoped.length && currentUser && tKey === getActiveTeacherKey() && tpSamakanAktif()) {
+        for (const sib of kelasSejenjangLain(kKey, mapel)) {
+          const teksSib = tpTeksScope(tKey, mapel, String(sib).trim().toUpperCase());
+          if (teksSib.length) {
+            tulisTpScope(tKey, kKey, mapel, teksSib);
+            savePenilaianConfigLocal(); saveTpScopeLocal();
+            scoped = db.tpList.filter(tp =>
+              tp.mapel === mapel && (tp.teacherKey || '').toLowerCase() === tKey && (tp.kelas || '').toUpperCase() === kKey
+            );
+            break;
+          }
+        }
+      }
+
       // 2. Fallback ke TP milik guru + mapel (lintas kelas)
       if (!scoped.length) {
         scoped = db.tpList.filter(tp =>
@@ -1518,6 +1611,7 @@
           kelas: kKey
         });
       });
+      saveTpScopeLocal();
     }
 
     function ensureKomponenNilai(dataNilai, cfg = null) {
@@ -2331,7 +2425,17 @@
            </div>`
         : '';
 
-      list.innerHTML = headerResetBtn + tpScopeIni.map((tp, idx) => `
+      const sibKelas = kelasSejenjangLain(selectedKelas, mapelAktif);
+      const infoSejenjang = sibKelas.length
+        ? `<div class="mb-2 p-2 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900 flex flex-wrap items-center justify-between gap-2">
+             <label class="flex items-center gap-2 flex-1 min-w-[220px]">
+               <input type="checkbox" ${tpSamakanAktif() ? 'checked' : ''} onchange="setTpSamakan(this.checked)">
+               <span>Samakan TP otomatis dengan kelas sejenjang (<b>${sibKelas.join(', ')}</b>). Matikan jika TP tiap kelas ingin berbeda.</span>
+             </label>
+             <button onclick="salinTpKeKelasSejenjang()" class="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold shrink-0">Salin ke semua kelas sejenjang</button>
+           </div>`
+        : '';
+      list.innerHTML = infoSejenjang + headerResetBtn + tpScopeIni.map((tp, idx) => `
         <div class="p-2 bg-slate-50 border rounded-lg text-xs flex items-center gap-2">
           <span class="px-1.5 py-0.5 bg-blue-700 text-white rounded font-bold text-[10px] shrink-0">TP${idx + 1} (LM ${idx + 1})</span>
           <input type="text" value="${tp.teks.replace(/"/g, '&quot;')}"
@@ -2350,10 +2454,11 @@
       lucide.createIcons();
     }
 
-    function persistScopedTpArray(kelas, mapel, arr) {
+    function persistScopedTpArray(kelas, mapel, arr, tpLamaOverride) {
       const tKey = getActiveTeacherKey();
       const kKey = String(kelas || '').trim().toUpperCase();
       const cfg = getPenilaianConfig(kelas, mapel, tKey);
+      const tpSebelumnya = tpLamaOverride || tpTeksScope(tKey, mapel, kKey);
       cfg.jumlahTp = Math.max(1, arr.length);
       savePenilaianConfigLocal();
 
@@ -2371,6 +2476,9 @@
           kelas: kKey
         });
       });
+      saveTpScopeLocal();
+      // Otomatis ikut ke kelas sejenjang yang TP-nya masih kosong / masih sama dengan TP lama
+      if (tpSamakanAktif()) terapkanTpKeKelasSejenjang(kelas, mapel, tKey, arr.map(x => x.teks), tpSebelumnya, false);
     }
 
     function editTeksTPScope(idx, teksBaru) {
@@ -2379,8 +2487,9 @@
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
       const current = getTpListForScope(selectedKelas, mapelAktif);
       if (!current[idx]) return;
+      const tpLama = current.map(t => t.teks);
       current[idx].teks = bersih;
-      persistScopedTpArray(selectedKelas, mapelAktif, current);
+      persistScopedTpArray(selectedKelas, mapelAktif, current, tpLama);
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
         lucide.createIcons();
@@ -2414,6 +2523,7 @@
         (tp.teacherKey || '').toLowerCase() === tKey &&
         (tp.kelas || '').toUpperCase() === kKey
       ));
+      saveTpScopeLocal();
       openModalTP();
       if (currentTab === 'input-nilai') {
         renderInputNilai(document.getElementById('main-content'));
@@ -2748,7 +2858,7 @@
     }
 
     // ==================== VIEW 4: CETAK RAPOR RESMI (SAMPUL & BIODATA KELAS 10) ====================
-    const BIODATA_STORAGE_KEY = 'erapor_biodata_siswa_v1';
+    const BIODATA_STORAGE_KEY = 'erapor_smk_biodata_siswa_v1';
     // Data biodata kelas X TKJ dari MODEL 8335 SMK 2026-2027 FIX.
     // Pencocokan dilakukan hanya menggunakan NIS; data yang sudah diisi operator
     // dipertahankan kecuali nilai default bawaan aplikasi yang belum terverifikasi.
@@ -3261,15 +3371,16 @@
       const b = s.biodata || {};
       const showDigital = db.sekolah.useDigitalSign !== false;
       const imgKepsek = (showDigital && db.sekolah.ttdKepsek)
-        ? `<img src="${db.sekolah.ttdKepsek}" alt="TTD Kepsek" style="height:56px;max-width:150px;object-fit:contain;margin:0 auto;display:block;position:relative;z-index:2;mix-blend-mode:multiply;">`
+        ? `<img src="${db.sekolah.ttdKepsek}" alt="TTD Kepsek" style="height:56px;max-width:150px;object-fit:contain;margin:0 0 0 22px;display:block;position:relative;z-index:3;mix-blend-mode:multiply;">`
         : '';
+      // Stempel digeser ke kiri sehingga menimpa sudut kanan-bawah pas foto (cap basah mengenai foto)
       const imgStempel = (showDigital && db.sekolah.stempelSekolah)
-        ? `<img src="${db.sekolah.stempelSekolah}" alt="Stempel" style="height:62px;max-width:88px;object-fit:contain;position:absolute;left:14%;top:-4px;opacity:0.85;z-index:1;pointer-events:none;mix-blend-mode:multiply;">`
+        ? `<img src="${db.sekolah.stempelSekolah}" alt="Stempel" style="height:80px;max-width:96px;object-fit:contain;position:absolute;left:-46px;top:-2px;opacity:0.88;z-index:2;pointer-events:none;mix-blend-mode:multiply;">`
         : '';
 
       const fotoHtml = b.foto
-        ? `<img src="${b.foto}" alt="Foto ${s.nama}" style="width:113px;height:151px;object-fit:cover;border:1px solid #000;display:block;">`
-        : `<div style="width:113px;height:151px;border:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10pt;padding:6px;">Pas Foto<br>3 x 4</div>`;
+        ? `<img src="${b.foto}" alt="Foto ${s.nama}" style="width:113px;height:151px;object-fit:cover;border:1px solid #000;display:block;position:relative;z-index:1;">`
+        : `<div style="width:113px;height:151px;border:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10pt;padding:6px;position:relative;z-index:1;">Pas Foto<br>3 x 4</div>`;
 
       return `
         <div class="rapor-sheet bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">
@@ -3305,20 +3416,124 @@
             <tr><td class="py-0.5">17.</td><td class="py-0.5">Pekerjaan Wali Peserta Didik</td><td>:</td><td>${b.pekerjaanWali || '-'}</td></tr>
           </table>
 
-          <div class="mt-10 flex items-end justify-between px-4 text-xs">
-            <div class="pl-12">
+          <div class="mt-10 flex items-end justify-end text-xs" style="padding-right:36px;">
+            <div>
               ${fotoHtml}
             </div>
-            <div class="text-left min-w-[230px]">
-              <p>Pemangkat, ${b.diterimaTanggal || '15 Juli 2026'}</p>
-              <p>Kepala Sekolah,</p>
-              <div class="h-16 flex items-center justify-center relative my-1">${imgStempel}${imgKepsek}</div>
-              <p class="font-bold underline">${db.sekolah.kepsek}</p>
-              <p>NIP. ${db.sekolah.nipKepsek}</p>
+            <div class="text-left" style="min-width:210px;margin-left:6px;">
+              <p style="padding-left:22px;">Pemangkat, ${b.diterimaTanggal || '15 Juli 2026'}</p>
+              <p style="padding-left:22px;">Kepala Sekolah,</p>
+              <div class="h-16 relative my-1" style="display:flex;align-items:center;">${imgStempel}${imgKepsek}</div>
+              <p class="font-bold underline" style="padding-left:22px;">${db.sekolah.kepsek}</p>
+              <p style="padding-left:22px;">NIP. ${db.sekolah.nipKepsek}</p>
             </div>
           </div>
         </div>
       `;
+    }
+
+    // ==================== LEGER NILAI & PERINGKAT ====================
+    let legerUrut = 'peringkat';
+    const MAPEL_TIDAK_DIHITUNG = ["Praktik Kerja Lapangan"];
+    function semesterLegerLabel() { return (currentUser && currentUser.semester) || (document.getElementById('badge-semester') || {}).textContent || '2026/2027 Ganjil'; }
+    function hitungRingkasNilai(s) {
+      const daftar = getMapelForContext(`${s.kelas || ''} ${s.jurusan || ''}`).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
+      let total = 0, jml = 0;
+      daftar.forEach(m => { const n = Number((s.nilaiMapel[m] || {}).nilai); if (Number.isFinite(n) && n > 0) { total += n; jml++; } });
+      return { total, jml, rata: jml ? total / jml : 0 };
+    }
+    function dataLeger(kelas) {
+      const siswa = db.siswa.filter(x => String(x.kelas || '').trim().toUpperCase() === String(kelas || '').trim().toUpperCase());
+      siswa.forEach(x => ensureSiswaDefaults(x));
+      const semua = getMapelForContext(`${kelas} ${kelas}`);
+      const nilaiNum = (x, m) => { const n = Number((x.nilaiMapel[m] || {}).nilai); return Number.isFinite(n) && n > 0 ? n : null; };
+      // hanya kolom mapel yang sudah ada nilainya di kelas ini
+      const mapel = semua.filter(m => siswa.some(x => nilaiNum(x, m) !== null));
+      const baris = siswa.map(x => {
+        const r = hitungRingkasNilai(x);
+        return { s: x, nilai: mapel.map(m => nilaiNum(x, m)), ...r };
+      });
+      const berNilai = baris.filter(b => b.total > 0);
+      baris.forEach(b => { b.rank = b.total > 0 ? 1 + berNilai.filter(o => o.total > b.total).length : null; });
+      return { baris, mapel, n: berNilai.length };
+    }
+    function fmtAngka(v) { return (Math.round(v * 100) / 100).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
+    function legerTabelHtml(kelas, kecil) {
+      const { baris, mapel, n } = dataLeger(kelas);
+      const urut = [...baris];
+      if (legerUrut === 'peringkat') urut.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || String(a.s.nama).localeCompare(String(b.s.nama)));
+      else urut.sort((a, b) => String(a.s.nama).localeCompare(String(b.s.nama)));
+      const th = 'border border-slate-300 px-2 py-1.5 bg-slate-100 text-[11px] font-bold';
+      const td = 'border border-slate-300 px-2 py-1';
+      const head = `<tr><th class="${th}">No</th><th class="${th}">NIS</th><th class="${th} text-left">Nama Siswa</th>${mapel.map(m => `<th class="${th}" style="min-width:70px">${m}${MAPEL_TIDAK_DIHITUNG.includes(m) ? '<br><span class="font-normal">(tdk dihitung)</span>' : ''}</th>`).join('')}<th class="${th}">Jumlah</th><th class="${th}">Rata-rata</th><th class="${th}">Peringkat</th></tr>`;
+      const body = urut.map((b, i) => `<tr>
+        <td class="${td} text-center">${i + 1}</td><td class="${td} text-center">${b.s.nis}</td><td class="${td} whitespace-nowrap">${b.s.nama}</td>
+        ${b.nilai.map(v => `<td class="${td} text-center">${v === null ? '<span class="text-slate-300">-</span>' : fmtAngka(v)}</td>`).join('')}
+        <td class="${td} text-center font-bold">${b.total ? fmtAngka(b.total) : '-'}</td>
+        <td class="${td} text-center font-bold">${b.total ? fmtAngka(b.rata) : '-'}</td>
+        <td class="${td} text-center font-bold ${b.rank && b.rank <= 3 ? 'bg-amber-50 text-amber-800' : ''}">${b.rank ? `${b.rank} / ${n}` : '-'}</td></tr>`).join('');
+      return { html: `<table class="border-collapse text-xs w-full"><thead>${head}</thead><tbody>${body}</tbody></table>`, jumlahSiswa: baris.length, n, mapel };
+    }
+    function renderLeger(container) {
+      const daftar = getDaftarKelas();
+      if (selectedKelas === 'ALL' && daftar.length) selectedKelas = daftar[0];
+      const t = legerTabelHtml(selectedKelas);
+      container.innerHTML = `
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 bg-slate-50 border-b flex flex-wrap items-end justify-between gap-3">
+            <div class="flex flex-wrap items-end gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase">Kelas</label>
+                <select onchange="selectedKelas = this.value; navigate('leger')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
+                  ${daftar.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase">Urutkan</label>
+                <select onchange="legerUrut = this.value; navigate('leger')" class="px-3 py-1.5 border rounded-lg text-sm bg-white font-medium">
+                  <option value="peringkat" ${legerUrut === 'peringkat' ? 'selected' : ''}>Peringkat</option>
+                  <option value="nama" ${legerUrut === 'nama' ? 'selected' : ''}>Nama (abjad)</option>
+                </select>
+              </div>
+              <div class="text-xs text-slate-600 pb-1.5">${t.jumlahSiswa} siswa, ${t.n} sudah bernilai, ${t.mapel.length} mapel terisi</div>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="syncFromGoogleSheets().then(() => { renderLeger(document.getElementById('main-content')); lucide.createIcons(); })" class="px-3 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-xs font-semibold">Muat Ulang Nilai</button>
+              <button onclick="unduhLegerExcel()" class="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold">Unduh Excel</button>
+              <button onclick="cetakLeger()" class="px-3 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold">Cetak</button>
+            </div>
+          </div>
+          <div class="p-4 overflow-x-auto">
+            ${t.jumlahSiswa ? t.html : '<p class="text-sm text-slate-500">Belum ada siswa di kelas ini.</p>'}
+            <p class="text-[11px] text-slate-500 mt-3">Jumlah = akumulasi nilai akhir semua mapel yang terisi (PKL tidak dihitung). Rata-rata = jumlah dibagi banyak mapel terisi. Peringkat dalam satu kelas; jumlah yang sama mendapat peringkat yang sama. Peringkat baru sebanding setelah semua guru mengisi nilai.</p>
+          </div>
+        </div>`;
+    }
+    function unduhLegerExcel() {
+      if (typeof XLSX === 'undefined') { alert('Library Excel belum termuat. Periksa koneksi internet.'); return; }
+      const { baris, mapel, n } = dataLeger(selectedKelas);
+      const urut = [...baris].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || String(a.s.nama).localeCompare(String(b.s.nama)));
+      const aoa = [[`LEGER NILAI KELAS ${selectedKelas}`], [`${db.sekolah.nama} - ${semesterLegerLabel()}`], [],
+        ['No', 'NIS', 'Nama Siswa', ...mapel, 'Jumlah', 'Rata-rata', 'Peringkat']];
+      urut.forEach((b, i) => aoa.push([i + 1, b.s.nis, b.s.nama, ...b.nilai.map(v => v === null ? '' : v), b.total || '', b.total ? Math.round(b.rata * 100) / 100 : '', b.rank ? `${b.rank} dari ${n}` : '']));
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 32 }, ...mapel.map(() => ({ wch: 14 })), { wch: 9 }, { wch: 10 }, { wch: 13 }];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Leger');
+      XLSX.writeFile(wb, `Leger_${String(selectedKelas).replace(/\\s+/g, '_')}.xlsx`);
+    }
+    function cetakLeger() {
+      const t = legerTabelHtml(selectedKelas);
+      const w = window.open('', '_blank');
+      if (!w) { alert('Pop-up diblokir. Izinkan pop-up untuk mencetak leger.'); return; }
+      
+      w.document.write(`<html><head><title>Leger ${selectedKelas}</title><style>
+        @page{size:A4 landscape;margin:10mm} body{font-family:Arial,sans-serif;font-size:10px}
+        table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:2px 4px} th{background:#eee}
+        .text-center{text-align:center}.text-left{text-align:left}.whitespace-nowrap{white-space:nowrap}.font-bold{font-weight:bold}
+        .text-slate-300{color:#bbb}.font-normal{font-weight:normal}h3,p{margin:2px 0}</style></head><body>
+        <h3>LEGER NILAI KELAS ${selectedKelas}</h3><p>${db.sekolah.nama} - Tahun Pelajaran ${semesterLegerLabel()}</p><br>${t.html}
+        <script>window.onload=()=>window.print()<\\/script></body></html>`);
+      w.document.close();
     }
 
     function buildSingleRaporHtml(s, includeCoverBiodata = true) {
