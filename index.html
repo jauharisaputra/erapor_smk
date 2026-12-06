@@ -2101,13 +2101,32 @@
           if (!nisKey) throw new Error("Kolom NIS tidak ditemukan. Gunakan template dari aplikasi.");
           const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
           const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
-          const siswaByNis = new Map(getFilteredSiswa().map(s => [String(s.nis).trim(), s]));
+          const siswaList = getFilteredSiswa();
+          const siswaByNis = new Map(siswaList.map(s => [String(s.nis).trim(), s]));
+          // Pencocokan nama (dipakai bila kolom NIS kosong): semua kata pada nama di file harus ada pada nama siswa
+          const tokNama = v => String(v ?? "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+          const cariByNama = nm => {
+            const t = tokNama(nm); if (!t.length) return { s: null };
+            const exact = siswaList.filter(x => tokNama(x.nama).join(" ") === t.join(" "));
+            if (exact.length === 1) return { s: exact[0] };
+            const cand = siswaList.filter(x => { const u = tokNama(x.nama); return t.every(k => u.some(w => w === k || (k.length <= 2 && w.startsWith(k)))); });
+            if (cand.length === 1) return { s: cand[0] };
+            return { s: null, ambigu: cand.length > 1 };
+          };
+          const namaKey = headerMap["nama siswa"] || headerMap["nama"];
+          const tidakCocok = [], dipasangkan = new Set();
           let updated = 0, skipped = 0, invalid = 0;
           data.forEach(row => {
             const nis = String(row[nisKey] ?? "").trim();
-            if (!nis) { skipped++; return; }
-            const s = siswaByNis.get(nis);
+            let s = nis ? siswaByNis.get(nis) : null;
+            if (!s && !nis && namaKey) {
+              const hasil = cariByNama(row[namaKey]);
+              s = hasil.s;
+              if (s && dipasangkan.has(s.nis)) { tidakCocok.push(`${row[namaKey]} (cocok ganda dengan ${s.nama})`); skipped++; return; }
+              if (!s) tidakCocok.push(`${row[namaKey]}${hasil.ambigu ? " (lebih dari satu kecocokan)" : ""}`);
+            }
             if (!s) { skipped++; return; }
+            dipasangkan.add(s.nis);
             const rowKelas = headerMap["kelas"] ? String(row[headerMap["kelas"]] || "").trim() : selectedKelas;
             const rowMapel = headerMap["mata pelajaran"] ? String(row[headerMap["mata pelajaran"]] || "").trim() : mapelAktif;
             if (rowKelas && rowKelas !== selectedKelas) { skipped++; return; }
@@ -2131,7 +2150,7 @@
           });
           navigate('input-nilai');
           lucide.createIcons();
-          alert(`Impor nilai selesai.\nSiswa diperbarui: ${updated}\nBaris dilewati (NIS/kelas/mapel tidak cocok): ${skipped}\nNilai tidak valid (di luar 0–100): ${invalid}\n\nPeriksa kembali tabel, lalu klik Simpan Nilai.`);
+          alert(`Impor nilai selesai.\nSiswa diperbarui: ${updated}\nBaris dilewati (NIS/kelas/mapel tidak cocok): ${skipped}\nNilai tidak valid (di luar 0–100): ${invalid}\n\nPeriksa kembali tabel, lalu klik Simpan Nilai.${tidakCocok.length ? "\n\nNama tidak cocok, isi manual:\n- " + tidakCocok.slice(0, 15).join("\n- ") : ""}`);
         } catch (err) { alert("Gagal mengimpor Excel: " + err.message); }
         finally { event.target.value = ""; }
       };
