@@ -941,7 +941,8 @@
 
       return {
         nama: nama || db.sekolah.walas || "Wali Kelas",
-        nip: nip || db.sekolah.nipWalas || "-",
+        // Jika wali kelas sudah teridentifikasi tapi NIP-nya kosong, tampilkan "-" (jangan pakai NIP bawaan sekolah)
+        nip: nip || (nama ? "-" : (db.sekolah.nipWalas || "-")),
         ttd: ttd || db.sekolah.ttdWalas || ""
       };
     }
@@ -3488,7 +3489,7 @@
               <p style="padding-left:22px;">Kepala Sekolah,</p>
               <div class="h-16 relative my-1" style="display:flex;align-items:center;">${imgStempel}${imgKepsek}</div>
               <p class="font-bold underline" style="padding-left:22px;">${db.sekolah.kepsek}</p>
-              <p style="padding-left:22px;">NIP. ${db.sekolah.nipKepsek}</p>
+              ${db.sekolah.nipKepsek && db.sekolah.nipKepsek.trim() !== '-' ? `<p style="padding-left:22px;">NIP. ${db.sekolah.nipKepsek}</p>` : ''}
             </div>
           </div>
         </div>
@@ -3772,14 +3773,14 @@
                   <p>Wali Kelas,</p>
                   <div class="h-16 flex items-center justify-center relative">${imgWalas}</div>
                   <p class="font-bold underline">${walasInfo.nama}</p>
-                  <p>NIP. ${walasInfo.nip}</p>
+                  ${walasInfo.nip && walasInfo.nip !== '-' ? `<p>NIP. ${walasInfo.nip}</p>` : ''}
                 </div>
                 <div>
                   <p>Pemangkat, ${db.sekolah.tanggalRapor}</p>
                   <p>Kepala Sekolah,</p>
                   <div class="h-16 flex items-center justify-center relative">${imgStempel}${imgKepsek}</div>
                   <p class="font-bold underline">${db.sekolah.kepsek}</p>
-                  <p>NIP. ${db.sekolah.nipKepsek}</p>
+                  ${db.sekolah.nipKepsek && db.sekolah.nipKepsek.trim() !== '-' ? `<p>NIP. ${db.sekolah.nipKepsek}</p>` : ''}
                 </div>
               </div>
             `;
@@ -4575,7 +4576,7 @@
   {
     "username": "nursela",
     "password": "smkbisa123",
-    "nama": "Nursela",
+    "nama": "Nursella, S.A.P",
     "role": "walas",
     "ampu": "Wali Kelas XI MPLB | Sarpras & KWU"
   },
@@ -4631,7 +4632,7 @@
   {
     "username": "fajar",
     "password": "smkbisa123",
-    "nama": "Fajar",
+    "nama": "Fajar Sharon Ginting, S.Pd",
     "role": "walas",
     "ampu": "Wali Kelas XI TKJ | PJOK (Kelas X, XI, XII)"
   },
