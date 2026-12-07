@@ -3799,6 +3799,7 @@
 
     let showTtdPanel = false;
     let showBiodataK10Panel = false;
+    let selectedSiswaRaporNis = null; // NIS siswa yang dipilih di dropdown Cetak Rapor
 
     function toggleTtdPanel() {
       showTtdPanel = !showTtdPanel;
@@ -3936,10 +3937,13 @@
       const isK10 = isKelasSepuluh(selectedKelas);
 
       const kelasOptions = daftarKelas.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
-      const siswaOptions = siswaList.map(s => `<option value="${s.nis}">${s.nis} - ${s.nama}</option>`).join('');
+      // Siswa aktif mengikuti dropdown; jika belum ada pilihan / bukan dari kelas ini, pakai siswa pertama
+      const activeRaw = siswaList.find(s => String(s.nis) === String(selectedSiswaRaporNis)) || siswaList[0] || null;
+      selectedSiswaRaporNis = activeRaw ? activeRaw.nis : null;
+      const siswaOptions = siswaList.map(s => `<option value="${s.nis}" ${activeRaw && String(s.nis) === String(activeRaw.nis) ? 'selected' : ''}>${s.nis} - ${s.nama}</option>`).join('');
       const hasKepsekTtd = !!db.sekolah.ttdKepsek;
       const hasWalasTtd = !!walasInfo.ttd;
-      const activeSiswa = siswaList[0] ? ensureSiswaDefaults(siswaList[0]) : null;
+      const activeSiswa = activeRaw ? ensureSiswaDefaults(activeRaw) : null;
       const activeBio = activeSiswa ? activeSiswa.biodata : {};
       
       container.innerHTML = `
@@ -4251,6 +4255,7 @@
     }
 
     function onChangeSelectSiswaRapor(nis) {
+      selectedSiswaRaporNis = nis;
       updatePreviewRapor(nis);
       if (showBiodataK10Panel && isKelasSepuluh(selectedKelas)) {
         renderCetakRapor(document.getElementById('main-content'));
