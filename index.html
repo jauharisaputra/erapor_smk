@@ -1016,6 +1016,41 @@
       return await res.json();
     }
 
+    // ==================== PENYIMPANAN KOMPONEN NILAI (formatif, TP, SAS) ====================
+    // Google Sheets hanya menyimpan nilai akhir. Tanpa cadangan ini, setelah login/sinkron ulang semua komponen
+    // diisi sama dengan nilai akhir (mis. semua 63). Komponen dicadangkan di browser dan ikut dikirim ke server.
+    const KOMP_KEY = 'erapor_smk_komponen_v1';
+    function loadKomponenLokal() { try { return JSON.parse(localStorage.getItem(KOMP_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function simpanKomponenLokalBatch(daftar) {
+      const m = loadKomponenLokal();
+      daftar.forEach(([nis, mapel, d, dirty]) => {
+        if (!d) return;
+        m[String(nis) + '||' + mapel] = { f: d.formatif || [], s: d.sumatifLingkup || [], a: d.sumatifAkhir ?? 0, na: Number(d.nilai) || 0, dirty: !!dirty };
+      });
+      try { localStorage.setItem(KOMP_KEY, JSON.stringify(m)); } catch (e) {}
+    }
+    function pulihkanKomponen(s, nisStr, nilaiRows, komp) {
+      // 1) komponen yang dikirim server (bila Apps Script sudah mendukung)
+      nilaiRows.filter(n => String(n.nis).trim() === nisStr).forEach(n => {
+        const raw = n.komponen_json || n.komponen;
+        const tgt = s.nilaiMapel[n.mapel];
+        if (!raw || !tgt) return;
+        try { const k = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (Array.isArray(k.f)) tgt.formatif = k.f; if (Array.isArray(k.s)) tgt.sumatifLingkup = k.s; if (k.a !== undefined) tgt.sumatifAkhir = k.a;
+        } catch (e) {}
+      });
+      // 2) cadangan di browser ini
+      Object.keys(komp).forEach(key => {
+        if (!key.startsWith(nisStr + '||')) return;
+        const mapel = key.slice(nisStr.length + 2), kl = komp[key], tgt = s.nilaiMapel[mapel];
+        if (!tgt) { if (kl.dirty) s.nilaiMapel[mapel] = { nilai: kl.na, formatif: kl.f, sumatifLingkup: kl.s, sumatifAkhir: kl.a, tercapai: [], perluBimbingan: [], deskripsi: "" }; return; }
+        if (kl.dirty || Number(kl.na) === Number(tgt.nilai)) {
+          tgt.formatif = kl.f; tgt.sumatifLingkup = kl.s; tgt.sumatifAkhir = kl.a;
+          if (kl.dirty) tgt.nilai = kl.na;
+        }
+      });
+    }
+
     async function syncFromGoogleSheets() {
       if (!GAS_WEB_APP_URL) {
         setSyncBadge('local', 'Mode Lokal (Belum Terhubung GAS)');
@@ -1054,6 +1089,7 @@
           if (json.data.siswa && json.data.siswa.length > 0) {
             const nilaiRows = json.data.nilai || [];
             const walasRows = json.data.walas || [];
+            const kompLokal = loadKomponenLokal();
             db.siswa = json.data.siswa.map(row => {
               const nisStr = String(row.nis).trim();
               const s = ensureSiswaDefaults({
@@ -1071,6 +1107,7 @@
                   deskripsi: String(n.deskripsi || "")
                 };
               });
+              pulihkanKomponen(s, nisStr, nilaiRows, kompLokal);
               const w = walasRows.find(x => String(x.nis).trim() === nisStr);
               if (w) {
                 s.absensi = { sakit: Number(w.sakit) || 0, izin: Number(w.izin) || 0, alpa: Number(w.alpa) || 0 };
@@ -2146,6 +2183,7 @@
             if (cfg.pakaiSumatifAkhir) applyScore("Sumatif Akhir", n => d.sumatifAkhir = n);
             d.nilai = hitungNilaiAkhirFleksibel(d, cfg).nilaiAkhir;
             s.nilaiMapel[mapelAktif] = d;
+            simpanKomponenLokalBatch([[s.nis, mapelAktif, d, true]]);
             updated++;
           });
           navigate('input-nilai');
@@ -2170,6 +2208,7 @@
       const kalk = hitungNilaiAkhirFleksibel(d, cfg);
       d.nilai = kalk.nilaiAkhir;
       s.nilaiMapel[mapelAktif] = d;
+      simpanKomponenLokalBatch([[nis, mapelAktif, d, true]]);
       renderInputNilai(document.getElementById('main-content'));
       lucide.createIcons();
     }
@@ -2190,6 +2229,7 @@
         perluBimbingan: [],
         deskripsi: ""
       };
+      simpanKomponenLokalBatch([[nis, mapelAktif, s.nilaiMapel[mapelAktif], true]]);
       renderInputNilai(document.getElementById('main-content'));
       lucide.createIcons();
     }
@@ -2212,6 +2252,7 @@
           deskripsi: ""
         };
       });
+      simpanKomponenLokalBatch(siswaList.map(s => [s.nis, mapelAktif, s.nilaiMapel[mapelAktif], true]));
       renderInputNilai(document.getElementById('main-content'));
       lucide.createIcons();
     }
@@ -2239,9 +2280,11 @@
           nilai_akhir: m.nilai,
           tp_tercapai: m.tercapai,
           tp_bimbingan: m.perluBimbingan,
-          deskripsi: m.deskripsi
+          deskripsi: m.deskripsi,
+          komponen_json: JSON.stringify({ f: m.formatif || [], s: m.sumatifLingkup || [], a: m.sumatifAkhir ?? 0 })
         };
       });
+      simpanKomponenLokalBatch(siswaList.map(s => [s.nis, mapelAktif, s.nilaiMapel[mapelAktif], true]));
 
       if (!GAS_WEB_APP_URL) {
         alert(`Tersimpan di memori lokal (${items.length} siswa kelas ${selectedKelas}). Isi URL Apps Script di menu Admin untuk menyimpan ke Google Sheets.`);
@@ -2251,6 +2294,7 @@
       setSyncBadge('loading', 'Menyimpan Nilai...');
       try {
         const res = await callGasPost({ action: "saveNilai", items });
+        simpanKomponenLokalBatch(siswaList.map(s => [s.nis, mapelAktif, s.nilaiMapel[mapelAktif], false]));
         setSyncBadge('online', 'Nilai Tersimpan');
         alert(res.message || "Berhasil menyimpan nilai!");
       } catch (err) {
