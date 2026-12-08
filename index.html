@@ -1099,7 +1099,11 @@
             const nilaiRows = json.data.nilai || [];
             const walasRows = json.data.walas || [];
             const kompLokal = loadKomponenLokal();
-            db.siswa = json.data.siswa.map(row => {
+            db.siswa = json.data.siswa.filter(row => {
+              const nis = String(row.nis ?? "").trim();
+              const status = String(row.status ?? "").trim().toLowerCase();
+              return nis !== "" && status !== "tidak aktif";
+            }).map(row => {
               const nisStr = String(row.nis).trim();
               const s = ensureSiswaDefaults({
                 nis: nisStr,
