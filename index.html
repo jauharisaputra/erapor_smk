@@ -535,6 +535,7 @@
     let currentUser = null;
     let currentTab = 'dashboard';
     let selectedKelas = 'ALL';
+    let selectedKelasAkademik = 'ALL';
 
     const db = {
       users: [
@@ -1172,10 +1173,11 @@
           const authRes = await callGasPost({ action: "login", username, password });
           if (authRes && authRes.status === "ok" && authRes.user) {
             gasSucceeded = true;
-            const resolvedRole = authRes.user.role || role;
+            const resolvedRole = authRes.user.role || localMatchedUser?.role;
             currentUser = {
               nama: authRes.user.nama || localMatchedUser?.nama || "Jauhari Saputra, S.Kom.",
               role: resolvedRole,
+              ampu: authRes.user.ampu || localMatchedUser?.ampu || "",
               roleLabel: roleNames[resolvedRole] || roleNames[role],
               semester: semester
             };
@@ -1198,10 +1200,11 @@
 
       if (!currentUser) {
         if (localMatchedUser) {
-          const activeRole = role || localMatchedUser.role || "admin";
+          const activeRole = localMatchedUser.role;
           currentUser = {
             nama: localMatchedUser.nama,
             role: activeRole,
+            ampu: localMatchedUser.ampu || "",
             roleLabel: roleNames[activeRole] || roleNames.admin,
             semester: semester
           };
@@ -1212,6 +1215,8 @@
       }
 
       currentUser.loginUsername = username;
+      selectedKelasAkademik = 'ALL';
+      selectedKelas = 'ALL';
       document.getElementById('user-name').textContent = currentUser.nama;
       document.getElementById('user-role-label').textContent = currentUser.roleLabel;
       document.getElementById('badge-semester').textContent = currentUser.semester;
@@ -1292,7 +1297,7 @@
         { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', roles: ['guru', 'walas', 'admin'] },
         { id: 'input-nilai', label: 'Nilai Akademik & TP', icon: 'edit-3', roles: ['guru', 'walas', 'admin'] },
         { id: 'walas-input', label: 'Absensi, Ekskul & PKL', icon: 'clipboard-check', roles: ['walas', 'admin'] },
-        { id: 'leger', label: 'Leger Nilai & Peringkat', icon: 'table-2', roles: ['guru', 'walas', 'admin'] },
+        { id: 'leger', label: 'Leger Nilai & Peringkat', icon: 'table-2', roles: ['walas', 'admin'] },
         { id: 'cetak-rapor', label: 'Cetak Rapor', icon: 'printer', roles: ['walas', 'admin'] },
         { id: 'akun-guru', label: 'Akun Guru & Wali Kelas', icon: 'users', roles: ['admin'] },
         { id: 'data-master', label: 'Impor Model 8335 & Server', icon: 'upload-cloud', roles: ['admin'] }
@@ -1311,6 +1316,16 @@
     }
 
     function navigate(tabId) {
+      // ERAPOR_MENU_GUARD: pembatasan navigasi antarmuka
+      const allowedRoles = {"dashboard":["guru","walas","admin"],"input-nilai":["guru","walas","admin"],"walas-input":["walas","admin"],"leger":["walas","admin"],"cetak-rapor":["walas","admin"],"akun-guru":["admin"],"data-master":["admin"]};
+      if (!currentUser || !Object.prototype.hasOwnProperty.call(allowedRoles, tabId) || !allowedRoles[tabId].includes(currentUser.role)) {
+        alert('Akses menu ditolak. Anda tidak memiliki izin untuk membuka menu ini.');
+        return;
+      }
+      if (currentUser.role === 'walas') {
+        if (currentTab === 'input-nilai' && tabId !== 'input-nilai') selectedKelasAkademik = selectedKelas;
+        if (tabId === 'input-nilai' && currentTab !== 'input-nilai') selectedKelas = selectedKelasAkademik;
+      }
       currentTab = tabId;
       document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.classList.remove('bg-blue-700', 'text-white', 'font-semibold');
@@ -1350,6 +1365,33 @@
       return Array.from(setKelas);
     }
 
+    // Kelas binaan berbeda dari kelas pengajaran. Jangan gunakan seluruh teks ampu.
+    function normalisasiKelasBinaan(kelas) {
+      return String(kelas || '').trim().toUpperCase().replace(/\s+/g, ' ').replace(/\bOTKP\b/g, 'MPLB');
+    }
+    function getKelasBinaan() {
+      if (!currentUser) return [];
+      if (currentUser.role === 'admin') return getDaftarKelas();
+      if (currentUser.role !== 'walas') return [];
+      const akun = db.users.find(u => String(u.username).trim() === String(currentUser.loginUsername).trim());
+      const ampu = String(currentUser.ampu || akun?.ampu || '').trim();
+      const bagian = ampu.split('|')[0].trim().replace(/^wali\s+kelas\s+/i, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const target = normalisasiKelasBinaan(bagian);
+      if (!target) return [];
+      return getDaftarKelas().filter(k => normalisasiKelasBinaan(k) === target);
+    }
+    function bolehAksesKelasBinaan(kelas) {
+      return !!currentUser && (currentUser.role === 'admin' || (currentUser.role === 'walas' && getKelasBinaan().includes(kelas)));
+    }
+    function siapkanKelasBinaan(container) {
+      const daftar = getKelasBinaan();
+      if (!daftar.includes(selectedKelas)) selectedKelas = daftar[0] || '';
+      if (!daftar.length) {
+        container.innerHTML = '<div class="bg-white border rounded-xl p-5 text-sm text-slate-600">Kelas binaan belum ditemukan. Hubungi admin untuk memeriksa data Ampu akun dan nama kelas siswa.</div>';
+        return null;
+      }
+      return daftar;
+    }
     function getFilteredSiswa() {
       if (selectedKelas === 'ALL') return db.siswa;
       return db.siswa.filter(s => s.kelas === selectedKelas);
@@ -1779,7 +1821,7 @@
 
     function renderInputNilai(container) {
       const daftarKelas = getDaftarKelas();
-      if (selectedKelas === 'ALL' && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
+      if (!daftarKelas.includes(selectedKelas) && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
       const siswaList = getFilteredSiswa();
       const sampleSiswa = siswaList[0] || {};
       const mapelTersedia = getMapelForContext(`${selectedKelas} ${sampleSiswa.jurusan || ""}`);
@@ -2661,8 +2703,8 @@
 
     // ==================== VIEW 3: INPUT WALI KELAS ====================
     function renderWalasInput(container) {
-      const daftarKelas = getDaftarKelas();
-      if (selectedKelas === 'ALL' && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
+      const daftarKelas = siapkanKelasBinaan(container);
+      if (!daftarKelas) return;
       const siswaList = getFilteredSiswa();
       const kelasOptions = daftarKelas.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
 
@@ -3507,6 +3549,7 @@
       return { total, jml, rata: jml ? total / jml : 0 };
     }
     function dataLeger(kelas) {
+      if (!bolehAksesKelasBinaan(kelas)) return { baris: [], mapel: [], n: 0 };
       const siswa = db.siswa.filter(x => String(x.kelas || '').trim().toUpperCase() === String(kelas || '').trim().toUpperCase());
       siswa.forEach(x => ensureSiswaDefaults(x));
       const semua = getMapelForContext(`${kelas} ${kelas}`);
@@ -3539,8 +3582,8 @@
       return { html: `<table class="border-collapse text-xs w-full"><thead>${head}</thead><tbody>${body}</tbody></table>`, jumlahSiswa: baris.length, n, mapel };
     }
     function renderLeger(container) {
-      const daftar = getDaftarKelas();
-      if (selectedKelas === 'ALL' && daftar.length) selectedKelas = daftar[0];
+      const daftar = siapkanKelasBinaan(container);
+      if (!daftar) return;
       const t = legerTabelHtml(selectedKelas);
       container.innerHTML = `
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -3574,6 +3617,7 @@
         </div>`;
     }
     function unduhLegerExcel() {
+      if (!bolehAksesKelasBinaan(selectedKelas)) { alert('Akses kelas ditolak.'); return; }
       if (typeof XLSX === 'undefined') { alert('Library Excel belum termuat. Periksa koneksi internet.'); return; }
       const { baris, mapel, n } = dataLeger(selectedKelas);
       const urut = [...baris].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || String(a.s.nama).localeCompare(String(b.s.nama)));
@@ -3586,6 +3630,7 @@
       XLSX.writeFile(wb, `Leger_${String(selectedKelas).replace(/\\s+/g, '_')}.xlsx`);
     }
     function cetakLeger() {
+      if (!bolehAksesKelasBinaan(selectedKelas)) { alert('Akses kelas ditolak.'); return; }
       const t = legerTabelHtml(selectedKelas);
       const w = window.open('', '_blank');
       if (!w) { alert('Pop-up diblokir. Izinkan pop-up untuk mencetak leger.'); return; }
@@ -3601,6 +3646,7 @@
     }
 
     function buildSingleRaporHtml(s, includeCoverBiodata = true) {
+      if (!s || !bolehAksesKelasBinaan(s.kelas)) return '';
       ensureSiswaDefaults(s);
 
       const struktur = getStrukturKurikulumSmk(s.kelas, s.jurusan);
@@ -3931,8 +3977,8 @@
     }
 
     function renderCetakRapor(container) {
-      const daftarKelas = getDaftarKelas();
-      if (selectedKelas === 'ALL' && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
+      const daftarKelas = siapkanKelasBinaan(container);
+      if (!daftarKelas) return;
       const siswaList = getFilteredSiswa();
       const walasInfo = getWalasInfoForKelas(selectedKelas);
       const isK10 = isKelasSepuluh(selectedKelas);
@@ -4463,7 +4509,8 @@
     }
 
     function updatePreviewRapor(nis) {
-      const s = db.siswa.find(x => x.nis === nis) || db.siswa[0];
+      if (!bolehAksesKelasBinaan(selectedKelas)) return;
+      const s = db.siswa.find(x => String(x.nis) === String(nis) && x.kelas === selectedKelas);
       if (!s) return;
       const banner = document.getElementById('print-status-banner');
       if (banner) banner.classList.add('hidden');
@@ -4476,12 +4523,14 @@
     }
 
     function cetakRaporSatuan() {
+      if (!bolehAksesKelasBinaan(selectedKelas)) { alert('Akses kelas ditolak.'); return; }
       const sel = document.getElementById('select-siswa-rapor');
       if (sel && sel.value) updatePreviewRapor(sel.value);
       window.print();
     }
 
     function cetakRaporSekelas() {
+      if (!bolehAksesKelasBinaan(selectedKelas)) { alert('Akses kelas ditolak.'); return; }
       const siswaList = getFilteredSiswa();
       if (!siswaList.length) {
         alert("Tidak ada data siswa pada kelas yang dipilih.");
