@@ -1116,6 +1116,41 @@
       return Number.isFinite(angka) && angka > 0;
     }
 
+    function barisSiswaAktif(rows) {
+      const teks = nilai => String(nilai ?? "").trim();
+      const normalisasiNisn = nilai => {
+        const nomor = teks(nilai);
+        return /^\d{1,10}$/.test(nomor) ? nomor.padStart(10, '0') : nomor;
+      };
+      const nisTerpakai = new Set(rows.map(row => teks(row.nis)));
+      const jumlahNisn = new Map();
+      for (const row of rows) {
+        const nisn = normalisasiNisn(row.nisn);
+        jumlahNisn.set(nisn, (jumlahNisn.get(nisn) || 0) + 1);
+      }
+      const adaKelasTkjX = rows.some(row => teks(row.kelas).toUpperCase() === "X TKJ");
+
+      return rows.flatMap(row => {
+        if (teks(row.status).toLowerCase() === "tidak aktif") return [];
+        const kelas = teks(row.kelas);
+        const barisTkjX = /^(?:KELAS\s+)?(?:X|10)[\s.-]*TKJ$/i.test(kelas);
+        const kelasTampil = barisTkjX && adaKelasTkjX ? "X TKJ" : kelas;
+        const nis = teks(row.nis);
+        if (nis) return [{ ...row, nis, kelas: kelasTampil }];
+
+        const nisn = normalisasiNisn(row.nisn);
+        if (!barisTkjX || !nisn || jumlahNisn.get(nisn) !== 1) return [];
+        // Pulihkan NIS hanya untuk baris yang identitasnya cocok dengan sumber 8335.
+        const cocok = Object.entries(BIODATA_8335_TKJ10).filter(([, b]) =>
+          normalisasiNisn(b.nisn) === nisn && teks(b.namaSumber).toUpperCase() === teks(row.nama).toUpperCase()
+        );
+        if (cocok.length !== 1 || nisTerpakai.has(cocok[0][0])) return [];
+        const nisSumber = cocok[0][0];
+        nisTerpakai.add(nisSumber);
+        return [{ ...row, nis: nisSumber, nisn, kelas: kelasTampil }];
+      });
+    }
+
     async function syncFromGoogleSheets() {
       if (!GAS_WEB_APP_URL) {
         setSyncBadge('local', 'Mode Lokal (Belum Terhubung GAS)');
@@ -1156,11 +1191,7 @@
             const walasRows = json.data.walas || [];
             const kompLokal = loadKomponenLokal();
             const adaDaftarNilai = Array.isArray(json.data.nilai);
-            db.siswa = json.data.siswa.filter(row => {
-              const nis = String(row.nis ?? "").trim();
-              const status = String(row.status ?? "").trim().toLowerCase();
-              return nis !== "" && status !== "tidak aktif";
-            }).map(row => {
+            db.siswa = barisSiswaAktif(json.data.siswa).map(row => {
               const nisStr = String(row.nis).trim();
               const s = ensureSiswaDefaults({
                 nis: nisStr,
@@ -3858,14 +3889,17 @@
         if (mapel === NAMA_KONSENTRASI.AKL) namaMapel.push("Pajak", "Ak. Keuangan", "Praktik Akuntansi");
         if (mapel === NAMA_KONSENTRASI.TKJ) namaMapel.push("TKBL", "TJKN");
         const namaNormal = namaMapel.map(normAmpuProgres);
-        const pengampu = akun.filter(u => u.ampuan.some(ampu =>
+        const cocok = (ampu) =>
           namaNormal.some(nama => ampu.nama.has(nama)) &&
           (ampu.kelas.length
             ? ampu.kelas.some(([level, jurusan]) => level === tingkat && (!jurusan || jurusan === program))
-            : (!ampu.prodi.length || ampu.prodi.includes(program)))
+            : (!ampu.prodi.length || ampu.prodi.includes(program)));
+        const pengampu = akun.filter(u => u.ampuan.some(cocok));
+        const pengampuKhusus = pengampu.filter(u => u.ampuan.some(ampu =>
+          cocok(ampu) && ampu.kelas.some(([level, jurusan]) => level === tingkat && jurusan === program)
         ));
         const status = baris.terisi === 0 ? 'kosong' : (baris.terisi === baris.total ? 'lengkap' : 'sebagian');
-        return { ...baris, pengampu, status };
+        return { ...baris, pengampu: pengampuKhusus.length ? pengampuKhusus : pengampu, status };
       }).filter(b => !b.pilihan || b.terisi || b.pengampu.length).sort((a, b) =>
         (a.pengampu[0]?.nama || '').localeCompare(b.pengampu[0]?.nama || '', 'id') ||
         a.kelas.localeCompare(b.kelas, 'id', { numeric: true }) || a.mapel.localeCompare(b.mapel, 'id'));
