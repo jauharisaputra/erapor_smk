@@ -45,6 +45,9 @@
         font-family: 'Times New Roman', Times, serif !important;
         font-size: 11pt;
       }
+      #print-area > .rapor-paket {
+        margin: 0 !important;
+      }
       #akun-pdf-print-area {
         display: block !important;
         width: 100% !important;
@@ -69,9 +72,13 @@
         page-break-after: auto;
         break-after: auto;
       }
+      .rapor-sheet.rapor-sampul {
+        min-height: 265mm;
+      }
       @page { size: A4 portrait; margin: 1.5cm; }
     }
   </style>
+  <style id="aturan-halaman-rapor" media="print"></style>
 </head>
 <body class="bg-slate-100 text-slate-800 antialiased">
 
@@ -3508,7 +3515,7 @@
     function buildSampulKelas10Html(s) {
       const logoSrc = db.sekolah.logoSekolah || "";
       return `
-        <div class="rapor-sheet bg-white p-10 md:p-14 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black flex flex-col justify-between min-h-[1040px]" style="font-family: 'Times New Roman', serif;">
+        <div class="rapor-sheet rapor-sampul bg-white p-10 md:p-14 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black flex flex-col justify-between min-h-[1040px]" style="font-family: 'Times New Roman', serif;">
           <div class="text-center pt-4">
             <h1 class="text-xl font-bold uppercase tracking-wider leading-snug">LAPORAN HASIL BELAJAR</h1>
             <h2 class="text-lg font-bold uppercase tracking-wide mt-1">SEKOLAH MENENGAH KEJURUAN (SMK)</h2>
@@ -3619,7 +3626,7 @@
     // ==================== LEGER NILAI & PERINGKAT ====================
     let legerUrut = 'peringkat';
     const MAPEL_TIDAK_DIHITUNG = ["Praktik Kerja Lapangan"];
-    function semesterLegerLabel() { return (currentUser && currentUser.semester) || (document.getElementById('badge-semester') || {}).textContent || '2026/2027 Ganjil'; }
+    function labelSemesterAktif() { return (currentUser && currentUser.semester) || (document.getElementById('badge-semester') || {}).textContent || '2026/2027 Ganjil'; }
     function hitungRingkasNilai(s) {
       const daftar = getMapelForContext(`${s.kelas || ''} ${s.jurusan || ''}`).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
       let total = 0, jml = 0;
@@ -3699,7 +3706,7 @@
       if (typeof XLSX === 'undefined') { alert('Library Excel belum termuat. Periksa koneksi internet.'); return; }
       const { baris, mapel, n } = dataLeger(selectedKelas);
       const urut = [...baris].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || String(a.s.nama).localeCompare(String(b.s.nama)));
-      const aoa = [[`LEGER NILAI KELAS ${selectedKelas}`], [`${db.sekolah.nama} - ${semesterLegerLabel()}`], [],
+      const aoa = [[`LEGER NILAI KELAS ${selectedKelas}`], [`${db.sekolah.nama} - ${labelSemesterAktif()}`], [],
         ['No', 'NIS', 'Nama Siswa', ...mapel.map(namaTampilMapel), 'Jumlah', 'Rata-rata', 'Peringkat']];
       urut.forEach((b, i) => aoa.push([i + 1, b.s.nis, b.s.nama, ...b.nilai.map(v => v === null ? '' : v), b.total || '', b.total ? Math.round(b.rata * 100) / 100 : '', b.rank ? `${b.rank} dari ${n}` : '']));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -3718,7 +3725,7 @@
         table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:2px 4px} th{background:#eee}
         .text-center{text-align:center}.text-left{text-align:left}.whitespace-nowrap{white-space:nowrap}.font-bold{font-weight:bold}
         .text-slate-300{color:#bbb}.font-normal{font-weight:normal}h3,p{margin:2px 0}</style></head><body>
-        <h3>LEGER NILAI KELAS ${selectedKelas}</h3><p>${db.sekolah.nama} - Tahun Pelajaran ${semesterLegerLabel()}</p><br>${t.html}
+        <h3>LEGER NILAI KELAS ${selectedKelas}</h3><p>${db.sekolah.nama} - Tahun Pelajaran ${labelSemesterAktif()}</p><br>${t.html}
         <script>window.onload=()=>window.print()<\\/script></body></html>`);
       w.document.close();
     }
@@ -3726,6 +3733,7 @@
     function buildSingleRaporHtml(s, includeCoverBiodata = true) {
       if (!s || !bolehAksesKelasBinaan(s.kelas)) return '';
       ensureSiswaDefaults(s);
+      const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
 
       const struktur = getStrukturKurikulumSmk(s.kelas, s.jurusan);
       const fase = struktur.tingkat === "X" ? "E" : "F";
@@ -3790,11 +3798,11 @@
             </tr>
             <tr>
               <td class="py-0.5">${labelBidang}</td><td>:</td><td>${s.jurusan}</td>
-              <td class="py-0.5">Semester</td><td>:</td><td>Ganjil</td>
+              <td class="py-0.5">Semester</td><td>:</td><td>${semester}</td>
             </tr>
             <tr>
               <td class="py-0.5">Alamat Sekolah</td><td>:</td><td>${db.sekolah.alamat}</td>
-              <td class="py-0.5">Tahun Pelajaran</td><td>:</td><td>2026/2027</td>
+              <td class="py-0.5">Tahun Pelajaran</td><td>:</td><td>${tahunPelajaran}</td>
             </tr>
           </table>
 
@@ -4586,13 +4594,46 @@
       lucide.createIcons();
     }
 
+    function isiPratinjauRapor(siswaList, tampilkanLabelPaket = false) {
+      const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
+      // Halaman bernama mengulang identitas siswa yang sama jika isi rapor melimpah ke halaman berikutnya.
+      document.getElementById('aturan-halaman-rapor').textContent = siswaList.map((s, idx) => {
+        const identitas = `${s.nama} | Kelas ${s.kelas} | Semester ${semester} | TP ${tahunPelajaran}`.replace(/\s+/g, ' ');
+        return `
+          .rapor-paket-${idx} { page: rapor-siswa-${idx}; }
+          @page rapor-siswa-${idx} {
+            @top-left { content: ""; }
+            @top-center { content: ""; }
+            @top-right { content: ""; }
+            @bottom-left { content: ""; }
+            @bottom-right { content: ""; }
+            @bottom-center {
+              content: "${CSS.escape(identitas)}";
+              font: 9pt/1.2 "Times New Roman", serif;
+              text-align: center;
+            }
+          }
+        `;
+      }).join('');
+      document.getElementById('print-area').innerHTML = siswaList.map((s, idx) => `
+        <div class="rapor-paket rapor-paket-${idx} space-y-8">
+          ${tampilkanLabelPaket ? `
+          <div class="no-print max-w-4xl mx-auto mb-1 text-[11px] font-semibold text-slate-500 flex justify-between">
+            <span>Paket Rapor #${idx + 1} dari ${siswaList.length} — ${s.nama} (${s.nis})${isKelasSepuluh(s.kelas) ? ' [Sampul + Biodata + Nilai]' : ''}</span>
+            <span>Kelas ${s.kelas}</span>
+          </div>` : ''}
+          ${buildSingleRaporHtml(s, true)}
+        </div>
+      `).join('');
+    }
+
     function updatePreviewRapor(nis) {
       if (!bolehAksesKelasBinaan(selectedKelas)) return;
       const s = db.siswa.find(x => String(x.nis) === String(nis) && x.kelas === selectedKelas);
       if (!s) return;
       const banner = document.getElementById('print-status-banner');
       if (banner) banner.classList.add('hidden');
-      document.getElementById('print-area').innerHTML = buildSingleRaporHtml(s, true);
+      isiPratinjauRapor([s]);
     }
 
     function kembaliKePreviewSatuan() {
@@ -4614,14 +4655,7 @@
         alert("Tidak ada data siswa pada kelas yang dipilih.");
         return;
       }
-      const printArea = document.getElementById('print-area');
-      printArea.innerHTML = siswaList.map((s, idx) => `
-        <div class="no-print max-w-4xl mx-auto mb-1 text-[11px] font-semibold text-slate-500 flex justify-between">
-          <span>Paket Rapor #${idx + 1} dari ${siswaList.length} — ${s.nama} (${s.nis})${isKelasSepuluh(s.kelas) ? ' [Sampul + Biodata + Nilai]' : ''}</span>
-          <span>Kelas ${s.kelas}</span>
-        </div>
-        ${buildSingleRaporHtml(s, true)}
-      `).join('');
+      isiPratinjauRapor(siswaList, true);
 
       const banner = document.getElementById('print-status-banner');
       const statusText = document.getElementById('print-status-text');
