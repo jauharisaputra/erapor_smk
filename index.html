@@ -3561,16 +3561,20 @@
             <tr><td class="py-0.5">17.</td><td class="py-0.5">Pekerjaan Wali Peserta Didik</td><td>:</td><td>${b.pekerjaanWali || '-'}</td></tr>
           </table>
 
-          <div class="mt-10 flex items-end justify-end text-xs" style="padding-right:36px;">
+          <div class="mt-10 flex items-start justify-end text-xs" style="padding-right:36px;">
             <div>
               ${fotoHtml}
             </div>
-            <div class="text-left" style="min-width:210px;margin-left:6px;">
-              <p style="padding-left:22px;">Pemangkat, ${b.diterimaTanggal || '15 Juli 2026'}</p>
-              <p style="padding-left:22px;">Kepala Sekolah,</p>
-              <div class="h-16 relative my-1" style="display:flex;align-items:center;">${imgStempel}${imgKepsek}</div>
-              <p class="font-bold underline" style="padding-left:22px;">${db.sekolah.kepsek}</p>
-              ${db.sekolah.nipKepsek && db.sekolah.nipKepsek.trim() !== '-' ? `<p style="padding-left:22px;">NIP. ${db.sekolah.nipKepsek}</p>` : ''}
+            <div class="flex flex-col justify-between self-stretch text-left" style="min-width:210px;margin-left:6px;">
+              <div class="pl-[22px]">
+                <p style="font-size:12pt;line-height:1.25;">Pemangkat, ${b.diterimaTanggal || '15 Juli 2026'}</p>
+                <p>Kepala Sekolah,</p>
+              </div>
+              <div>
+                <div class="h-16 relative my-1" style="display:flex;align-items:center;">${imgStempel}${imgKepsek}</div>
+                <p class="font-bold underline" style="padding-left:22px;">${db.sekolah.kepsek}</p>
+                ${db.sekolah.nipKepsek && db.sekolah.nipKepsek.trim() !== '-' ? `<p style="padding-left:22px;">NIP. ${db.sekolah.nipKepsek}</p>` : ''}
+              </div>
             </div>
           </div>
         </div>
