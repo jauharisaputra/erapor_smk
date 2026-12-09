@@ -705,6 +705,47 @@
     const KELOMPOK_MAPEL = {
       umum: 'Umum', kejuruan: 'Kejuruan', pilihan: 'Pilihan', muatanLokal: 'Muatan Lokal'
     };
+    const MAPEL_KWU = 'Kreativitas, Inovasi, dan Kewirausahaan';
+    const MAPEL_ADAPTIF = new Set(['Matematika', 'Bahasa Inggris', 'Informatika', 'Projek Ilmu Pengetahuan Alam dan Sosial']);
+    const BATAS_NILAI_DEFAULT = { adaptif: { minimum: 55, maksimum: 97 }, produktif: { minimum: 70, maksimum: 98 } };
+    const KUNCI_BATAS_NILAI = 'erapor_smk_batas_nilai_v1';
+
+    function batasNilaiValid(batas) {
+      return Number.isInteger(batas.minimum) && Number.isInteger(batas.maksimum) &&
+        batas.minimum >= 1 && batas.minimum <= batas.maksimum && batas.maksimum <= 100;
+    }
+
+    function bacaBatasNilai() {
+      const batas = { ...BATAS_NILAI_DEFAULT };
+      try {
+        const tersimpan = JSON.parse(localStorage.getItem(KUNCI_BATAS_NILAI) || '{}');
+        for (const kategori of Object.keys(batas)) {
+          if (tersimpan?.[kategori] && batasNilaiValid(tersimpan[kategori])) batas[kategori] = tersimpan[kategori];
+        }
+      } catch (_) {}
+      return batas;
+    }
+    let batasNilai = bacaBatasNilai();
+
+    function batasNilaiMapel(kelas, mapel, jurusan) {
+      const pengaturan = pengaturanMapelKelas(kelas).find(m => m.kunci === mapel);
+      let kategori = pengaturan?.kategoriNilai;
+      if (mapel === MAPEL_KWU) kategori = 'produktif';
+      if (!Object.hasOwn(batasNilai, kategori)) {
+        const struktur = getStrukturKurikulumSmk(kelas, jurusan);
+        const produktif = struktur.kejuruan.includes(mapel) || struktur.pilihan.includes(mapel);
+        kategori = produktif && !MAPEL_ADAPTIF.has(mapel) ? 'produktif' : 'adaptif';
+      }
+      return { kategori, ...batasNilai[kategori] };
+    }
+
+    function masalahBatasNilai(nilai, batas) {
+      const angka = Number(nilai);
+      if (!Number.isFinite(angka) || angka === 0) return '';
+      if (angka < batas.minimum) return 'Perlu remedial';
+      if (angka > batas.maksimum) return 'Perlu koreksi';
+      return '';
+    }
     function bacaPengaturanMapel() {
       try {
         const tersimpan = JSON.parse(localStorage.getItem(KUNCI_PENGATURAN_MAPEL) || '[]');
@@ -714,6 +755,7 @@
     let pengaturanMapel = bacaPengaturanMapel();
     window.addEventListener('storage', event => {
       if (event.key === KUNCI_PENGATURAN_MAPEL || event.key === null) pengaturanMapel = bacaPengaturanMapel();
+      if (event.key === KUNCI_BATAS_NILAI || event.key === null) batasNilai = bacaBatasNilai();
     });
 
     function kunciKelasMapel(kelas) {
@@ -1101,15 +1143,22 @@
     // diisi sama dengan nilai akhir (mis. semua 63). Komponen dicadangkan di browser dan ikut dikirim ke server.
     const KOMP_KEY = 'erapor_smk_komponen_v1';
     function loadKomponenLokal() { try { return JSON.parse(localStorage.getItem(KOMP_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function paketKomponenNilai(d) {
+      return {
+        f: d.formatif || [], s: d.sumatifLingkup || [], a: d.sumatifAkhir ?? 0,
+        awal: d.nilaiAwal ?? null, perbaikan: d.nilaiPerbaikan ?? null
+      };
+    }
     function simpanKomponenLokalBatch(daftar) {
       const m = loadKomponenLokal();
       daftar.forEach(([nis, mapel, d, dirty]) => {
         if (!d) return;
-        m[String(nis) + '||' + mapel] = { f: d.formatif || [], s: d.sumatifLingkup || [], a: d.sumatifAkhir ?? 0, na: Number(d.nilai) || 0, dirty: !!dirty };
+        m[String(nis) + '||' + mapel] = { ...paketKomponenNilai(d), na: Number(d.nilai) || 0, dirty: !!dirty };
       });
       try { localStorage.setItem(KOMP_KEY, JSON.stringify(m)); } catch (e) {}
     }
     function pulihkanKomponen(s, nisStr, nilaiSiswa, komp) {
+      const perbaikanServer = new Set();
       // 1) komponen yang dikirim server (bila Apps Script sudah mendukung)
       nilaiSiswa.forEach(n => {
         const raw = n.komponen_json || n.komponen;
@@ -1117,15 +1166,28 @@
         if (!raw || !tgt) return;
         try { const k = typeof raw === 'string' ? JSON.parse(raw) : raw;
           if (Array.isArray(k.f)) tgt.formatif = k.f; if (Array.isArray(k.s)) tgt.sumatifLingkup = k.s; if (k.a !== undefined) tgt.sumatifAkhir = k.a;
+          if (Object.hasOwn(k, 'perbaikan')) {
+            tgt.nilaiAwal = k.awal;
+            tgt.nilaiPerbaikan = k.perbaikan;
+            perbaikanServer.add(n.mapel);
+          }
         } catch (e) {}
       });
       // 2) cadangan di browser ini
       Object.keys(komp).forEach(key => {
         if (!key.startsWith(nisStr + '||')) return;
-        const mapel = key.slice(nisStr.length + 2), kl = komp[key], tgt = s.nilaiMapel[mapel];
-        if (!tgt) { if (kl.dirty) s.nilaiMapel[mapel] = { nilai: kl.na, formatif: kl.f, sumatifLingkup: kl.s, sumatifAkhir: kl.a, tercapai: [], perluBimbingan: [], deskripsi: "" }; return; }
+        const mapel = key.slice(nisStr.length + 2), kl = komp[key];
+        if (!s.nilaiMapel[mapel] && kl.dirty) {
+          s.nilaiMapel[mapel] = { nilai: kl.na, tercapai: [], perluBimbingan: [], deskripsi: "" };
+        }
+        const tgt = s.nilaiMapel[mapel];
+        if (!tgt) return;
         if (kl.dirty || Number(kl.na) === Number(tgt.nilai)) {
-          tgt.formatif = kl.f; tgt.sumatifLingkup = kl.s; tgt.sumatifAkhir = kl.a;
+          if (kl.dirty || !perbaikanServer.has(mapel)) {
+            tgt.formatif = kl.f; tgt.sumatifLingkup = kl.s; tgt.sumatifAkhir = kl.a;
+            tgt.nilaiAwal = kl.awal;
+            tgt.nilaiPerbaikan = kl.perbaikan;
+          }
           if (kl.dirty) tgt.nilai = kl.na;
         }
       });
@@ -1889,18 +1951,19 @@
     function ensureKomponenNilai(dataNilai, cfg = null) {
       const jmlF = cfg ? cfg.jumlahFormatif : 2;
       const jmlTp = cfg ? cfg.jumlahTp : 2;
+      const nilaiAwal = dataNilai.nilaiAwal ?? dataNilai.nilai ?? 0;
 
       if (!Array.isArray(dataNilai.formatif)) {
-        dataNilai.formatif = Array(jmlF).fill(dataNilai.nilai || 0);
+        dataNilai.formatif = Array(jmlF).fill(nilaiAwal);
       }
       while (dataNilai.formatif.length < jmlF) dataNilai.formatif.push(0);
 
       if (!Array.isArray(dataNilai.sumatifLingkup)) {
-        dataNilai.sumatifLingkup = Array(jmlTp).fill(dataNilai.nilai || 0);
+        dataNilai.sumatifLingkup = Array(jmlTp).fill(nilaiAwal);
       }
       while (dataNilai.sumatifLingkup.length < jmlTp) dataNilai.sumatifLingkup.push(0);
 
-      if (dataNilai.sumatifAkhir === undefined) dataNilai.sumatifAkhir = dataNilai.nilai || 0;
+      if (dataNilai.sumatifAkhir === undefined) dataNilai.sumatifAkhir = nilaiAwal;
       if (cfg) dataNilai.kktp = cfg.kkm;
       else if (dataNilai.kktp === undefined) dataNilai.kktp = 75;
       return dataNilai;
@@ -1940,8 +2003,9 @@
         }
       }
 
-      if (nilaiAkhir === 0 && Number(dataNilai.nilai) > 0 && fList.every(x => x === 0) && sLingkup.every(x => x === 0) && (!punyaSumatifAkhir || sAkhir === 0)) {
-        nilaiAkhir = Number(dataNilai.nilai) || 0;
+      const nilaiTersimpan = Number(dataNilai.nilaiAwal ?? dataNilai.nilai) || 0;
+      if (nilaiAkhir === 0 && nilaiTersimpan > 0 && fList.every(x => x === 0) && sLingkup.every(x => x === 0) && (!punyaSumatifAkhir || sAkhir === 0)) {
+        nilaiAkhir = nilaiTersimpan;
       }
 
       const tuntasKkm = nilaiAkhir >= kkm;
@@ -1958,6 +2022,22 @@
         tuntasKkm,
         kkm
       };
+    }
+
+    function terapkanNilaiPerbaikan(data, nilaiAwal, batas) {
+      const masalahAwal = masalahBatasNilai(nilaiAwal, batas);
+      const perbaikan = Number(data.nilaiPerbaikan);
+      const berlaku = !!masalahAwal && Number.isInteger(perbaikan) &&
+        perbaikan >= batas.minimum && perbaikan <= batas.maksimum;
+      data.nilaiAwal = data.nilaiPerbaikan == null ? null : nilaiAwal;
+      data.nilai = berlaku ? perbaikan : nilaiAwal;
+      return { masalahAwal, berlaku };
+    }
+
+    function hapusNilaiPerbaikan(data) {
+      data.nilai = data.nilaiAwal ?? data.nilai;
+      data.nilaiAwal = null;
+      data.nilaiPerbaikan = null;
     }
 
     function terapkanKetercapaianOtomatis(mapelAktif, dataNilai, cfg, tpAktif) {
@@ -2021,6 +2101,7 @@
         selectedMapel = mapelTersedia[0];
       }
       const mapelAktif = selectedMapel;
+      const batas = batasNilaiMapel(selectedKelas, mapelAktif, sampleSiswa.jurusan);
       const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       const tpAktif = getTpListForScope(selectedKelas, mapelAktif);
 
@@ -2056,7 +2137,7 @@
         }
         const dataNilai = ensureKomponenNilai(s.nilaiMapel[mapelAktif], cfg);
         const kalkulasi = hitungNilaiAkhirFleksibel(dataNilai, cfg);
-        dataNilai.nilai = kalkulasi.nilaiAkhir;
+        const { masalahAwal, berlaku } = terapkanNilaiPerbaikan(dataNilai, kalkulasi.nilaiAkhir, batas);
         const statusOtomatis = terapkanKetercapaianOtomatis(mapelAktif, dataNilai, cfg, tpAktif);
 
         // Input Formatif dinamis (0 s.d. 6 kolom)
@@ -2144,18 +2225,28 @@
               <div class="mt-1.5 flex items-center justify-between text-[11px] px-1 gap-2">
                 <span class="text-slate-500">KKM: <b>${cfg.kkm}</b></span>
                 <span class="font-bold ${kalkulasi.tuntasKkm ? 'text-emerald-700' : 'text-rose-700'} text-xs">
-                  NA: ${kalkulasi.nilaiAkhir} (${kalkulasi.predikat})
+                  ${masalahAwal ? 'Nilai awal' : 'NA'}: ${kalkulasi.nilaiAkhir} (${kalkulasi.predikat})
                 </span>
                 <button onclick="resetNilaiSiswa('${s.nis}')" class="px-1.5 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded text-[10px] font-semibold flex items-center gap-0.5" title="Reset nilai siswa ini ke 0">
                   <i data-lucide="rotate-ccw" class="w-2.5 h-2.5"></i> Reset
                 </button>
               </div>
+              ${masalahAwal ? `
+                <div class="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs">
+                  <label class="flex items-center justify-between gap-2 font-semibold">
+                    <span>${masalahAwal === 'Perlu remedial' ? 'Nilai remedial' : 'Nilai koreksi'}</span>
+                    <input type="number" aria-label="Nilai perbaikan ${teksHtml(s.nama)}" min="${batas.minimum}" max="${batas.maksimum}" step="1"
+                      value="${Number(dataNilai.nilaiPerbaikan) || ''}" data-nis="${teksHtml(s.nis)}" onchange="updateNilaiPerbaikan(this.dataset.nis, this.value)"
+                      class="w-20 rounded border px-2 py-1 text-center">
+                  </label>
+                  <p class="mt-1">${berlaku ? `Nilai akhir rapor: <b>${dataNilai.nilai}</b>` : `${masalahAwal} · Rentang ${batas.minimum}–${batas.maksimum}`}</p>
+                </div>` : ''}
             </td>
             <td class="p-3 min-w-[260px]">
               <div class="bg-slate-50 p-2 rounded border border-slate-200">
                 <div class="text-[10px] text-slate-500 mb-1 flex justify-between">
                   <span>Batas KKM: <b>${statusOtomatis.kkm}</b> (${tpAktif.length} TP)</span>
-                  <span>NA: <b>${kalkulasi.nilaiAkhir}</b></span>
+                  <span>NA: <b>${dataNilai.nilai}</b></span>
                 </div>
                 ${tpRowsHtml}
               </div>
@@ -2206,6 +2297,7 @@
                 </button>
               </div>
             </div>
+            <p class="px-4 pb-2 text-xs text-slate-600">Rentang nilai akhir ${batas.kategori} ${batas.minimum}–${batas.maksimum}. Nilai di luar rentang perlu diperbaiki sebelum dikirim.</p>
             <div class="mx-4 mb-4 p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-[220px]">
                 <p class="text-xs font-bold text-emerald-900">Impor Nilai melalui Excel</p>
@@ -2405,18 +2497,23 @@
             if (rowMapel && !namaMapelDikenal(mapelAktif, selectedKelas).some(nama => norm(nama) === norm(rowMapel))) { skipped++; return; }
             ensureSiswaDefaults(s);
             const d = ensureKomponenNilai(s.nilaiMapel[mapelAktif] || {}, cfg);
-            const applyScore = (label, setter) => {
+            let adaPerubahan = false;
+            const applyScore = (label, nilaiLama, setter) => {
               const key = headerMap[norm(label)];
               if (!key || row[key] === "") return;
               const raw = String(row[key]).replace(",", ".").trim();
               const n = Number(raw);
               if (!Number.isFinite(n) || n < 0 || n > 100) { invalid++; return; }
-              setter(n);
+              if (n !== Number(nilaiLama)) {
+                setter(n);
+                adaPerubahan = true;
+              }
             };
-            for (let i = 0; i < cfg.jumlahFormatif; i++) applyScore(`Formatif ${i + 1}`, n => d.formatif[i] = n);
-            for (let i = 0; i < cfg.jumlahTp; i++) applyScore(`Sumatif TP${i + 1}`, n => d.sumatifLingkup[i] = n);
-            if (cfg.pakaiSumatifAkhir) applyScore("Sumatif Akhir", n => d.sumatifAkhir = n);
-            d.nilai = hitungNilaiAkhirFleksibel(d, cfg).nilaiAkhir;
+            for (let i = 0; i < cfg.jumlahFormatif; i++) applyScore(`Formatif ${i + 1}`, d.formatif[i], n => d.formatif[i] = n);
+            for (let i = 0; i < cfg.jumlahTp; i++) applyScore(`Sumatif TP${i + 1}`, d.sumatifLingkup[i], n => d.sumatifLingkup[i] = n);
+            if (cfg.pakaiSumatifAkhir) applyScore("Sumatif Akhir", d.sumatifAkhir, n => d.sumatifAkhir = n);
+            if (adaPerubahan) hapusNilaiPerbaikan(d);
+            terapkanNilaiPerbaikan(d, hitungNilaiAkhirFleksibel(d, cfg).nilaiAkhir, batasNilaiMapel(s.kelas, mapelAktif, s.jurusan));
             s.nilaiMapel[mapelAktif] = d;
             simpanKomponenLokalBatch([[s.nis, mapelAktif, d, true]]);
             updated++;
@@ -2437,13 +2534,36 @@
       const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       const d = ensureKomponenNilai(s.nilaiMapel[mapelAktif] || { nilai: 0, tercapai: [], perluBimbingan: [], deskripsi: "" }, cfg);
       const num = Math.max(0, Math.min(100, Number(val) || 0));
+      const nilaiLama = { f: d.formatif[idx], s: d.sumatifLingkup[idx], sa: d.sumatifAkhir }[jenis];
+      if (num !== Number(nilaiLama)) hapusNilaiPerbaikan(d);
       if (jenis === 'f') d.formatif[idx] = num;
       if (jenis === 's') d.sumatifLingkup[idx] = num;
       if (jenis === 'sa') d.sumatifAkhir = num;
       const kalk = hitungNilaiAkhirFleksibel(d, cfg);
-      d.nilai = kalk.nilaiAkhir;
+      terapkanNilaiPerbaikan(d, kalk.nilaiAkhir, batasNilaiMapel(s.kelas, mapelAktif, s.jurusan));
       s.nilaiMapel[mapelAktif] = d;
       simpanKomponenLokalBatch([[nis, mapelAktif, d, true]]);
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    function updateNilaiPerbaikan(nis, val) {
+      if (!currentUser || currentTab !== 'input-nilai') return;
+      const s = getFilteredSiswa().find(x => x.nis === nis);
+      const data = s?.nilaiMapel[selectedMapel];
+      if (!data) return;
+      const cfg = getPenilaianConfig(selectedKelas, selectedMapel);
+      const awal = hitungNilaiAkhirFleksibel(ensureKomponenNilai(data, cfg), cfg).nilaiAkhir;
+      const batas = batasNilaiMapel(s.kelas, selectedMapel, s.jurusan);
+      const nilai = String(val).trim() === '' ? null : Number(val);
+      if (nilai !== null && (!masalahBatasNilai(awal, batas) || !Number.isInteger(nilai) ||
+          nilai < batas.minimum || nilai > batas.maksimum)) {
+        alert(`Nilai perbaikan harus berupa bilangan bulat dalam rentang ${batas.minimum}–${batas.maksimum}.`);
+      } else {
+        data.nilaiPerbaikan = nilai;
+        terapkanNilaiPerbaikan(data, awal, batas);
+        simpanKomponenLokalBatch([[s.nis, selectedMapel, data, true]]);
+      }
       renderInputNilai(document.getElementById('main-content'));
       lucide.createIcons();
     }
@@ -2507,7 +2627,10 @@
     async function simpanNilaiKeServer() {
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
       const siswaList = getFilteredSiswa();
-      const items = siswaList.map(s => {
+      const siap = siswaList.filter(s => !masalahBatasNilai(s.nilaiMapel[mapelAktif]?.nilai, batasNilaiMapel(s.kelas, mapelAktif, s.jurusan)));
+      const ditunda = siswaList.length - siap.length;
+      const catatan = ditunda ? `\n${ditunda} nilai di luar rentang masih tersimpan sebagai draf di browser. Lengkapi remedial atau koreksi sebelum mengirimnya.` : '';
+      const items = siap.map(s => {
         const m = s.nilaiMapel[mapelAktif] || { nilai: 0, tercapai: [], perluBimbingan: [], deskripsi: "" };
         return {
           nis: s.nis,
@@ -2516,22 +2639,34 @@
           tp_tercapai: m.tercapai,
           tp_bimbingan: m.perluBimbingan,
           deskripsi: m.deskripsi,
-          komponen_json: JSON.stringify({ f: m.formatif || [], s: m.sumatifLingkup || [], a: m.sumatifAkhir ?? 0 })
+          komponen_json: JSON.stringify(paketKomponenNilai(m))
         };
       });
       simpanKomponenLokalBatch(siswaList.map(s => [s.nis, mapelAktif, s.nilaiMapel[mapelAktif], true]));
+      if (!items.length) {
+        alert(`Tidak ada nilai yang siap dikirim.${catatan}`);
+        return;
+      }
 
       if (!GAS_WEB_APP_URL) {
-        alert(`Tersimpan di memori lokal (${items.length} siswa kelas ${selectedKelas}). Isi URL Apps Script di menu Admin untuk menyimpan ke Google Sheets.`);
+        alert(`Tersimpan di browser (${items.length} siswa siap dikirim). Isi URL Apps Script di menu Admin untuk mengirim ke Google Sheets.${catatan}`);
         return;
       }
 
       setSyncBadge('loading', 'Menyimpan Nilai...');
       try {
         const res = await callGasPost({ action: "saveNilai", items });
-        simpanKomponenLokalBatch(siswaList.map(s => [s.nis, mapelAktif, s.nilaiMapel[mapelAktif], false]));
+        if (!res || res.status === 'error') throw new Error(res?.message || 'Server menolak penyimpanan nilai.');
+        const lokal = loadKomponenLokal();
+        const tersimpan = items.flatMap(({ nis, nilai_akhir, komponen_json }, i) => {
+          const data = siap[i].nilaiMapel[mapelAktif];
+          const { na, dirty, ...komponen } = lokal[String(nis) + '||' + mapelAktif] || {};
+          return dirty && na === nilai_akhir && JSON.stringify(komponen) === komponen_json
+            ? [[nis, mapelAktif, data, false]] : [];
+        });
+        simpanKomponenLokalBatch(tersimpan);
         setSyncBadge('online', 'Nilai Tersimpan');
-        alert(res.message || "Berhasil menyimpan nilai!");
+        alert((res.message || "Berhasil menyimpan nilai!") + catatan);
       } catch (err) {
         setSyncBadge('local', 'Gagal Simpan');
         alert("Gagal mengirim data ke Google Sheets: " + err.message);
@@ -4073,11 +4208,12 @@
       };
       const renderRows = (list, startNo) => list.map((mapel, i) => {
         const data = s.nilaiMapel[mapel];
+        const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
         return `
           <tr>
             <td class="border border-black px-2 py-1.5 text-center">${startNo + i}</td>
             <td class="border border-black px-2 py-1.5">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
-            <td class="border border-black px-2 py-1.5 text-center font-bold">${data.nilai}</td>
+            <td class="border border-black px-2 py-1.5 text-center font-bold">${masalah || data.nilai}</td>
             <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed">${data.deskripsi || "-"}</td>
           </tr>
         `;
@@ -5705,6 +5841,26 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
       const diedit = daftar.find(m => m.kunci === kunciEditMapel);
       const kolom = 'border-b border-slate-200 px-3 py-2.5';
       container.innerHTML = `
+        <form class="mb-4 rounded-xl border border-slate-200 bg-white p-5" onsubmit="simpanBatasNilai(event)">
+          <h2 class="font-semibold text-slate-800">Rentang Nilai Akhir Rapor</h2>
+          <div class="mt-3 flex flex-wrap items-end gap-3">
+            ${Object.entries(batasNilai).map(([kategori, batas]) => `
+              <fieldset class="flex gap-2 rounded-lg border border-slate-200 px-3 pb-2">
+                <legend class="px-1 text-sm font-semibold capitalize">${kategori}</legend>
+                <label class="text-xs">Minimal
+                  <input aria-label="Minimal ${kategori}" name="${kategori}-minimum" type="number" min="1" max="100" required
+                    value="${batas.minimum}" class="mt-1 block w-20 rounded border px-2 py-1 text-sm">
+                </label>
+                <label class="text-xs">Maksimal
+                  <input aria-label="Maksimal ${kategori}" name="${kategori}-maksimum" type="number" min="1" max="100" required
+                    value="${batas.maksimum}" class="mt-1 block w-20 rounded border px-2 py-1 text-sm">
+                </label>
+              </fieldset>`).join('')}
+            <button type="submit" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white">Simpan Rentang</button>
+          </div>
+          <p class="mt-2 text-xs text-slate-600">KWU memakai rentang produktif. Perubahan rentang tersimpan di browser ini.</p>
+          <p id="pesan-batas-nilai" role="status" class="mt-1 text-xs"></p>
+        </form>
         <div class="grid gap-4 xl:grid-cols-[minmax(250px,320px)_1fr]">
           <section class="self-start space-y-4 rounded-xl border border-slate-200 bg-white p-5">
             <div>
@@ -5726,6 +5882,15 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
                 <select id="kelompok-kelola-mapel" name="kelompok" class="mt-1 w-full rounded-lg border p-2 text-sm">
                   ${Object.entries(KELOMPOK_MAPEL).map(([id, nama]) =>
                     `<option value="${id}" ${id === (diedit?.kelompok || 'pilihan') ? 'selected' : ''}>${nama}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label for="kategori-nilai-mapel" class="text-sm font-medium">Kategori batas nilai</label>
+                <select id="kategori-nilai-mapel" name="kategori" ${diedit?.kunci === MAPEL_KWU ? 'disabled' : ''}
+                  class="mt-1 w-full rounded-lg border p-2 text-sm">
+                  <option value="">Otomatis</option>
+                  <option value="adaptif" ${diedit?.kategoriNilai === 'adaptif' && diedit?.kunci !== MAPEL_KWU ? 'selected' : ''}>Adaptif</option>
+                  <option value="produktif" ${diedit?.kategoriNilai === 'produktif' || diedit?.kunci === MAPEL_KWU ? 'selected' : ''}>Produktif</option>
                 </select>
               </div>
               <div class="flex flex-wrap gap-2">
@@ -5769,6 +5934,30 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
       document.getElementById('nama-kelola-mapel')?.focus();
     }
 
+    function simpanBatasNilai(event) {
+      event.preventDefault();
+      if (currentUser?.role !== 'admin' || currentTab !== 'kelola-mapel') return;
+      const form = new FormData(event.currentTarget);
+      const perubahan = Object.fromEntries(Object.keys(BATAS_NILAI_DEFAULT).map(kategori => [
+        kategori, {
+          minimum: Number(form.get(`${kategori}-minimum`)),
+          maksimum: Number(form.get(`${kategori}-maksimum`))
+        }
+      ]));
+      const pesan = document.getElementById('pesan-batas-nilai');
+      if (!Object.values(perubahan).every(batasNilaiValid)) {
+        pesan.textContent = 'Masukkan batas 1–100. Nilai minimal tidak boleh melebihi nilai maksimal.';
+        return;
+      }
+      try {
+        localStorage.setItem(KUNCI_BATAS_NILAI, JSON.stringify(perubahan));
+        batasNilai = perubahan;
+        pesan.textContent = 'Rentang nilai tersimpan.';
+      } catch (_) {
+        pesan.textContent = 'Rentang nilai gagal disimpan di browser.';
+      }
+    }
+
     function perbaruiMapelKelola(item) {
       const kelas = kunciKelasMapel(kelasKelolaMapel);
       const perubahan = pengaturanMapel.filter(m => m.kelas !== kelas || m.kunci !== item.kunci);
@@ -5790,6 +5979,8 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
       const form = new FormData(event.currentTarget);
       const nama = String(form.get('nama') || '').trim().replace(/\s+/g, ' ');
       const kelompok = form.get('kelompok');
+      const kategori = form.get('kategori');
+      const kategoriNilai = Object.hasOwn(BATAS_NILAI_DEFAULT, kategori) ? kategori : null;
       const pesan = document.getElementById('pesan-kelola-mapel');
       if (!nama || nama.length > 120 || /[<>]/.test(nama) || !Object.hasOwn(KELOMPOK_MAPEL, kelompok)) {
         pesan.textContent = 'Masukkan nama mapel yang valid dan pilih kelompok rapor.';
@@ -5806,7 +5997,7 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
       const kelas = kunciKelasMapel(kelasKelolaMapel);
       const kunci = awal?.kunci || `mapel:${encodeURIComponent(kelas)}:${encodeURIComponent(nama.toLowerCase())}`;
       const alias = awal ? [...new Set([...awal.alias, awal.nama])].filter(label => label !== nama) : [];
-      perbaruiMapelKelola({ kunci, nama, kelompok, alias, nonaktif: false });
+      perbaruiMapelKelola({ kunci, nama, kelompok, kategoriNilai, alias, nonaktif: false });
     }
 
     function ubahStatusMapel(kunci) {
