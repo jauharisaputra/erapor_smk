@@ -701,12 +701,39 @@
 
     // Kunci penyimpanan lama dipakai agar nilai, TP, dan pengaturan penilaian tetap terbaca.
     const KUNCI_MAPEL_MUATAN_LOKAL = "Muatan Lokal";
+    const KUNCI_PENGATURAN_MAPEL = 'erapor_smk_katalog_mapel_v1';
+    const KELOMPOK_MAPEL = {
+      umum: 'Umum', kejuruan: 'Kejuruan', pilihan: 'Pilihan', muatanLokal: 'Muatan Lokal'
+    };
+    function bacaPengaturanMapel() {
+      try {
+        const tersimpan = JSON.parse(localStorage.getItem(KUNCI_PENGATURAN_MAPEL) || '[]');
+        return Array.isArray(tersimpan) ? tersimpan : [];
+      } catch (_) { return []; }
+    }
+    let pengaturanMapel = bacaPengaturanMapel();
+    window.addEventListener('storage', event => {
+      if (event.key === KUNCI_PENGATURAN_MAPEL || event.key === null) pengaturanMapel = bacaPengaturanMapel();
+    });
 
-    function namaTampilMapel(mapel) {
-      return mapel === KUNCI_MAPEL_MUATAN_LOKAL ? "Bahasa Mandarin" : mapel;
+    function kunciKelasMapel(kelas) {
+      return String(kelas || '').trim().toUpperCase().replace(/\s+/g, ' ');
     }
 
-    function getStrukturKurikulumSmk(kelas = "", jurusan = "") {
+    function pengaturanMapelKelas(kelas) {
+      const kunci = kunciKelasMapel(kelas);
+      return pengaturanMapel.filter(item => item.kelas === kunci);
+    }
+
+    function namaBawaanMapel(mapel) {
+      return mapel === KUNCI_MAPEL_MUATAN_LOKAL ? 'Bahasa Mandarin' : mapel;
+    }
+
+    function namaTampilMapel(mapel, kelas = selectedKelas) {
+      return pengaturanMapelKelas(kelas).find(item => item.kunci === mapel)?.nama || namaBawaanMapel(mapel);
+    }
+
+    function getStrukturKurikulumBawaan(kelas = "", jurusan = "") {
       const tingkat = detectTingkatKelas(kelas);
       const prodi = detectProdiCode(`${kelas} ${jurusan}`);
       const umum = MAPEL_UMUM_BY_TINGKAT[tingkat] || MAPEL_UMUM_BY_TINGKAT.X;
@@ -746,13 +773,27 @@
       return { tingkat, prodi, umum, kejuruan, pilihan, muatanLokal };
     }
 
+    function getStrukturKurikulumSmk(kelas = "", jurusan = "") {
+      const struktur = getStrukturKurikulumBawaan(kelas, jurusan);
+      const pengaturan = pengaturanMapelKelas(kelas);
+      for (const kelompok of Object.keys(KELOMPOK_MAPEL)) {
+        const bawaan = struktur[kelompok];
+        struktur[kelompok] = bawaan.filter(kunci => {
+          const item = pengaturan.find(m => m.kunci === kunci);
+          return !item || (!item.nonaktif && item.kelompok === kelompok);
+        }).concat(pengaturan.filter(m => !m.nonaktif && m.kelompok === kelompok && !bawaan.includes(m.kunci))
+          .map(m => m.kunci));
+      }
+      return struktur;
+    }
+
     function getMapelKejuruanFor(kelasOrJurusan = "") {
       const s = getStrukturKurikulumSmk(kelasOrJurusan, kelasOrJurusan);
       return [...s.kejuruan, ...s.pilihan, ...s.muatanLokal];
     }
 
-    function getMapelForContext(kelasOrJurusan = "") {
-      const s = getStrukturKurikulumSmk(kelasOrJurusan, kelasOrJurusan);
+    function getMapelForContext(kelas = "", jurusan = kelas) {
+      const s = getStrukturKurikulumSmk(kelas, jurusan);
       return [...s.umum, ...s.kejuruan, ...s.pilihan, ...s.muatanLokal];
     }
 
@@ -774,7 +815,7 @@
       if (!s.nilaiMapel) {
         s.nilaiMapel = {};
       }
-      const allowedMapel = getMapelForContext(`${s.kelas || ""} ${s.jurusan || ""}`);
+      const allowedMapel = getMapelForContext(s.kelas, s.jurusan);
       allowedMapel.forEach(mapel => {
         if (!s.nilaiMapel[mapel]) {
           s.nilaiMapel[mapel] = { nilai: 0, tercapai: [], perluBimbingan: [], deskripsi: "" };
@@ -1446,6 +1487,7 @@
         { id: 'progres-rapor', label: 'Progres Pengisian Rapor', icon: 'list-checks', roles: ['walas', 'admin'] },
         { id: 'cetak-rapor', label: 'Cetak Rapor', icon: 'printer', roles: ['walas', 'admin'] },
         { id: 'akun-guru', label: 'Akun Guru & Wali Kelas', icon: 'users', roles: ['admin'] },
+        { id: 'kelola-mapel', label: 'Kelola Mata Pelajaran', icon: 'book-open', roles: ['admin'] },
         { id: 'data-master', label: 'Impor Model 8335 & Server', icon: 'upload-cloud', roles: ['admin'] }
       ];
 
@@ -1463,7 +1505,7 @@
 
     function navigate(tabId) {
       // ERAPOR_MENU_GUARD: pembatasan navigasi antarmuka
-      const allowedRoles = {"dashboard":["guru","walas","admin"],"input-nilai":["guru","walas","admin"],"walas-input":["walas","admin"],"leger":["walas","admin"],"progres-rapor":["walas","admin"],"cetak-rapor":["walas","admin"],"akun-guru":["admin"],"data-master":["admin"]};
+      const allowedRoles = {"dashboard":["guru","walas","admin"],"input-nilai":["guru","walas","admin"],"walas-input":["walas","admin"],"leger":["walas","admin"],"progres-rapor":["walas","admin"],"cetak-rapor":["walas","admin"],"akun-guru":["admin"],"kelola-mapel":["admin"],"data-master":["admin"]};
       if (!currentUser || !Object.prototype.hasOwnProperty.call(allowedRoles, tabId) || !allowedRoles[tabId].includes(currentUser.role)) {
         alert('Akses menu ditolak. Anda tidak memiliki izin untuk membuka menu ini.');
         return;
@@ -1491,6 +1533,7 @@
         'progres-rapor': 'Progres Pengisian Rapor',
         'cetak-rapor': 'Pratinjau & Cetak Rapor Kurikulum Merdeka',
         'akun-guru': 'Daftar & Bagikan Akun Guru / Wali Kelas',
+        'kelola-mapel': 'Kelola Mata Pelajaran',
         'data-master': 'Impor Excel Model 8335 & Konfigurasi Google Sheets'
       };
       document.getElementById('page-title').textContent = titles[tabId] || 'Dashboard';
@@ -1503,6 +1546,7 @@
       if (tabId === 'progres-rapor') renderProgresRapor(content);
       if (tabId === 'cetak-rapor') renderCetakRapor(content);
       if (tabId === 'akun-guru') renderAkunGuru(content);
+      if (tabId === 'kelola-mapel') renderKelolaMapel(content);
       if (tabId === 'data-master') renderDataMaster(content);
       
       lucide.createIcons();
@@ -1972,7 +2016,7 @@
       if (!daftarKelas.includes(selectedKelas) && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
       const siswaList = getFilteredSiswa();
       const sampleSiswa = siswaList[0] || {};
-      const mapelTersedia = getMapelForContext(`${selectedKelas} ${sampleSiswa.jurusan || ""}`);
+      const mapelTersedia = getMapelForContext(selectedKelas, sampleSiswa.jurusan);
       if (!mapelTersedia.includes(selectedMapel)) {
         selectedMapel = mapelTersedia[0];
       }
@@ -1981,7 +2025,7 @@
       const tpAktif = getTpListForScope(selectedKelas, mapelAktif);
 
       const kelasOptions = daftarKelas.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
-      const mapelOptions = mapelTersedia.map(m => `<option value="${m}" ${m === mapelAktif ? 'selected' : ''}>${namaTampilMapel(m)}</option>`).join('');
+      const mapelOptions = mapelTersedia.map(m => `<option value="${m}" ${m === mapelAktif ? 'selected' : ''}>${teksHtml(namaTampilMapel(m))}</option>`).join('');
 
       const totalBobotAktif = (cfg.jumlahFormatif > 0 ? Number(cfg.bobotFormatif) : 0)
         + Number(cfg.bobotSumatifLm)
@@ -2178,7 +2222,7 @@
             <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <i data-lucide="settings-2" class="w-4 h-4 text-indigo-700"></i> Pengaturan Penilaian Khusus: ${currentUser ? currentUser.namaTampil : 'Guru'} — ${namaTampilMapel(mapelAktif)} (${selectedKelas})
+                  <i data-lucide="settings-2" class="w-4 h-4 text-indigo-700"></i> Pengaturan Penilaian Khusus: ${currentUser ? currentUser.namaTampil : 'Guru'} — ${teksHtml(namaTampilMapel(mapelAktif))} (${selectedKelas})
                 </span>
                 <span class="text-[11px] text-indigo-800">Tersimpan terpisah per guru, kelas &amp; mapel (aman jika 1 mapel diampu 2 guru berbeda).</span>
               </div>
@@ -2358,7 +2402,7 @@
             const rowKelas = headerMap["kelas"] ? String(row[headerMap["kelas"]] || "").trim() : selectedKelas;
             const rowMapel = headerMap["mata pelajaran"] ? String(row[headerMap["mata pelajaran"]] || "").trim() : mapelAktif;
             if (rowKelas && rowKelas !== selectedKelas) { skipped++; return; }
-            if (rowMapel && namaTampilMapel(rowMapel) !== namaTampilMapel(mapelAktif)) { skipped++; return; }
+            if (rowMapel && !namaMapelDikenal(mapelAktif, selectedKelas).some(nama => norm(nama) === norm(rowMapel))) { skipped++; return; }
             ensureSiswaDefaults(s);
             const d = ensureKomponenNilai(s.nilaiMapel[mapelAktif] || {}, cfg);
             const applyScore = (label, setter) => {
@@ -3703,7 +3747,7 @@
     const MAPEL_TIDAK_DIHITUNG = ["Praktik Kerja Lapangan"];
     function labelSemesterAktif() { return (currentUser && currentUser.semester) || (document.getElementById('badge-semester') || {}).textContent || '2026/2027 Ganjil'; }
     function hitungRingkasNilai(s) {
-      const daftar = getMapelForContext(`${s.kelas || ''} ${s.jurusan || ''}`).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
+      const daftar = getMapelForContext(s.kelas, s.jurusan).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
       let total = 0, jml = 0;
       daftar.forEach(m => { const n = Number((s.nilaiMapel[m] || {}).nilai); if (Number.isFinite(n) && n > 0) { total += n; jml++; } });
       return { total, jml, rata: jml ? total / jml : 0 };
@@ -3712,7 +3756,7 @@
       if (!bolehAksesKelasBinaan(kelas)) return { baris: [], mapel: [], n: 0 };
       const siswa = db.siswa.filter(x => String(x.kelas || '').trim().toUpperCase() === String(kelas || '').trim().toUpperCase());
       siswa.forEach(x => ensureSiswaDefaults(x));
-      const semua = getMapelForContext(`${kelas} ${kelas}`);
+      const semua = getMapelForContext(kelas, siswa[0]?.jurusan);
       const nilaiNum = (x, m) => { const n = Number((x.nilaiMapel[m] || {}).nilai); return Number.isFinite(n) && n > 0 ? n : null; };
       // hanya kolom mapel yang sudah ada nilainya di kelas ini
       const mapel = semua.filter(m => siswa.some(x => nilaiNum(x, m) !== null));
@@ -3732,7 +3776,7 @@
       else urut.sort((a, b) => String(a.s.nama).localeCompare(String(b.s.nama)));
       const th = 'border border-slate-300 px-2 py-1.5 bg-slate-100 text-[11px] font-bold';
       const td = 'border border-slate-300 px-2 py-1';
-      const head = `<tr><th class="${th}">No</th><th class="${th}">NIS</th><th class="${th} text-left">Nama Siswa</th>${mapel.map(m => `<th class="${th}" style="min-width:70px">${namaTampilMapel(m)}${MAPEL_TIDAK_DIHITUNG.includes(m) ? '<br><span class="font-normal">(tdk dihitung)</span>' : ''}</th>`).join('')}<th class="${th}">Jumlah</th><th class="${th}">Rata-rata</th><th class="${th}">Peringkat</th></tr>`;
+      const head = `<tr><th class="${th}">No</th><th class="${th}">NIS</th><th class="${th} text-left">Nama Siswa</th>${mapel.map(m => `<th class="${th}" style="min-width:70px">${teksHtml(namaTampilMapel(m, kelas))}${MAPEL_TIDAK_DIHITUNG.includes(m) ? '<br><span class="font-normal">(tdk dihitung)</span>' : ''}</th>`).join('')}<th class="${th}">Jumlah</th><th class="${th}">Rata-rata</th><th class="${th}">Peringkat</th></tr>`;
       const body = urut.map((b, i) => `<tr>
         <td class="${td} text-center">${i + 1}</td><td class="${td} text-center">${b.s.nis}</td><td class="${td} whitespace-nowrap">${b.s.nama}</td>
         ${b.nilai.map(v => `<td class="${td} text-center">${v === null ? '<span class="text-slate-300">-</span>' : fmtAngka(v)}</td>`).join('')}
@@ -3782,7 +3826,7 @@
       const { baris, mapel, n } = dataLeger(selectedKelas);
       const urut = [...baris].sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || String(a.s.nama).localeCompare(String(b.s.nama)));
       const aoa = [[`LEGER NILAI KELAS ${selectedKelas}`], [`${db.sekolah.nama} - ${labelSemesterAktif()}`], [],
-        ['No', 'NIS', 'Nama Siswa', ...mapel.map(namaTampilMapel), 'Jumlah', 'Rata-rata', 'Peringkat']];
+        ['No', 'NIS', 'Nama Siswa', ...mapel.map(m => namaTampilMapel(m, selectedKelas)), 'Jumlah', 'Rata-rata', 'Peringkat']];
       urut.forEach((b, i) => aoa.push([i + 1, b.s.nis, b.s.nama, ...b.nilai.map(v => v === null ? '' : v), b.total || '', b.total ? Math.round(b.rata * 100) / 100 : '', b.rank ? `${b.rank} dari ${n}` : '']));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 32 }, ...mapel.map(() => ({ wch: 14 })), { wch: 9 }, { wch: 10 }, { wch: 13 }];
@@ -3884,7 +3928,7 @@
 
       return [...perKelas.values()].flatMap(rekap => [...rekap.values()]).map(baris => {
         const { mapel, tingkat, program } = baris;
-        const namaMapel = [mapel, namaTampilMapel(mapel), ...(ALIAS_MAPEL_PROGRES[mapel] || [])];
+        const namaMapel = [...namaMapelDikenal(mapel, baris.kelas), ...(ALIAS_MAPEL_PROGRES[mapel] || [])];
         if (Object.values(NAMA_DASAR_PROGRAM).includes(mapel)) namaMapel.push("DPK", "Dasar-Dasar Kejuruan");
         if (mapel === NAMA_KONSENTRASI.AKL) namaMapel.push("Pajak", "Ak. Keuangan", "Praktik Akuntansi");
         if (mapel === NAMA_KONSENTRASI.TKJ) namaMapel.push("TKBL", "TJKN");
@@ -3905,7 +3949,7 @@
         a.kelas.localeCompare(b.kelas, 'id', { numeric: true }) || a.mapel.localeCompare(b.mapel, 'id'));
     }
 
-    function teksHtmlProgres(teks) {
+    function teksHtml(teks) {
       return String(teks).replace(/[&<>"']/g, tanda => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       })[tanda]);
@@ -3920,16 +3964,16 @@
       const hasil = semua.filter(b => statusProgres === 'semua' || b.status === statusProgres);
       const kolom = 'border border-slate-300 px-3 py-2';
       const rows = hasil.map(({ kelas, mapel, pengampu, terisi, total, status }) => {
-        const namaGuru = pengampu.length === 1 ? teksHtmlProgres(pengampu[0].nama)
+        const namaGuru = pengampu.length === 1 ? teksHtml(pengampu[0].nama)
           : (pengampu.length > 1
-              ? `Perlu konfirmasi <span class="block text-xs text-slate-600">${pengampu.map(u => teksHtmlProgres(u.nama)).join(', ')}</span>`
+              ? `Perlu konfirmasi <span class="block text-xs text-slate-600">${pengampu.map(u => teksHtml(u.nama)).join(', ')}</span>`
               : 'Ampuan belum ditemukan');
         const persen = Math.round(100 * terisi / total);
         const warna = { kosong: 'text-red-700', sebagian: 'text-amber-800', lengkap: 'text-emerald-700' }[status];
         return `<tr>
           <td class="${kolom}">${namaGuru}</td>
-          <td class="${kolom}">${teksHtmlProgres(kelas)}</td>
-          <td class="${kolom}">${teksHtmlProgres(namaTampilMapel(mapel))}</td>
+          <td class="${kolom}">${teksHtml(kelas)}</td>
+          <td class="${kolom}">${teksHtml(namaTampilMapel(mapel, kelas))}</td>
           <td class="${kolom} text-center">${terisi}/${total}</td>
           <td class="${kolom} text-center">${total - terisi}</td>
           <td class="${kolom} ${warna} font-semibold">${persen}% · ${LABEL_STATUS_PROGRES[status]}</td>
@@ -3943,7 +3987,7 @@
               <label for="pilih-kelas-progres" class="text-xs font-semibold">Kelas</label>
               <select id="pilih-kelas-progres" class="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" onchange="kelasProgres = this.value; navigate('progres-rapor')">
                 ${admin ? '<option value="ALL">Semua kelas</option>' : ''}
-                ${daftar.map(k => `<option value="${teksHtmlProgres(k)}" ${k === kelasProgres ? 'selected' : ''}>${teksHtmlProgres(k)}</option>`).join('')}
+                ${daftar.map(k => `<option value="${teksHtml(k)}" ${k === kelasProgres ? 'selected' : ''}>${teksHtml(k)}</option>`).join('')}
               </select>
             </div>
             <div>
@@ -3958,7 +4002,7 @@
         </div>
         <section id="progres-print-area" class="rounded-xl border border-slate-200 bg-white p-4 print:border-0 print:p-0">
           <h2 class="text-lg font-bold">Progres Pengisian Rapor</h2>
-          <p class="text-sm">${teksHtmlProgres(db.sekolah.nama)} · ${teksHtmlProgres(labelSemesterAktif())} · ${teksHtmlProgres(kelasProgres === 'ALL' ? 'Semua kelas' : (kelasProgres || 'Kelas binaan'))}</p>
+          <p class="text-sm">${teksHtml(db.sekolah.nama)} · ${teksHtml(labelSemesterAktif())} · ${teksHtml(kelasProgres === 'ALL' ? 'Semua kelas' : (kelasProgres || 'Kelas binaan'))}</p>
           ${sinkron ? `<p class="mt-1 text-xs">Sinkron terakhir ${sinkron} WIB · ${LABEL_STATUS_PROGRES[statusProgres]} · ${hasil.length} dari ${semua.length} kelas-mapel</p>` : ''}
           ${hasil.length ? `
             <div class="mt-3 overflow-x-auto print:overflow-visible">
@@ -4032,7 +4076,7 @@
         return `
           <tr>
             <td class="border border-black px-2 py-1.5 text-center">${startNo + i}</td>
-            <td class="border border-black px-2 py-1.5">${namaTampilMapel(mapel)}</td>
+            <td class="border border-black px-2 py-1.5">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
             <td class="border border-black px-2 py-1.5 text-center font-bold">${data.nilai}</td>
             <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed">${data.deskripsi || "-"}</td>
           </tr>
@@ -5624,9 +5668,164 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
     // ==================== VIEW 5: IMPOR MODEL 8335 & SERVER ====================
     let parsedImportSiswa = [];
 
+    // ==================== KELOLA MATA PELAJARAN ====================
+    let kelasKelolaMapel = '';
+    let kunciEditMapel = '';
+
+    function daftarMapelKelola(kelas) {
+      const jurusan = db.siswa.find(s => s.kelas === kelas)?.jurusan;
+      const bawaan = getStrukturKurikulumBawaan(kelas, jurusan);
+      const daftar = new Map();
+      for (const kelompok of Object.keys(KELOMPOK_MAPEL)) {
+        for (const kunci of bawaan[kelompok]) {
+          daftar.set(kunci, { kunci, nama: namaBawaanMapel(kunci), kelompok, nonaktif: false, alias: [] });
+        }
+      }
+      for (const item of pengaturanMapelKelas(kelas)) daftar.set(item.kunci, item);
+      return [...daftar.values()];
+    }
+
+    function namaMapelDikenal(kunci, kelas) {
+      const item = pengaturanMapelKelas(kelas).find(m => m.kunci === kunci);
+      return [kunci, namaBawaanMapel(kunci), item?.nama, ...(item?.alias || [])].filter(Boolean);
+    }
+
+    function renderKelolaMapel(container) {
+      if (currentUser?.role !== 'admin') { container.textContent = 'Akses menu ditolak.'; return; }
+      const kelas = getDaftarKelas();
+      if (!kelas.length) {
+        container.innerHTML = '<p class="rounded-xl border bg-white p-5 text-sm">Daftar kelas belum tersedia. Muat data siswa untuk mengelola mapel per kelas.</p>';
+        return;
+      }
+      if (!kelas.includes(kelasKelolaMapel)) {
+        kelasKelolaMapel = kelas[0];
+        kunciEditMapel = '';
+      }
+      const daftar = daftarMapelKelola(kelasKelolaMapel);
+      const diedit = daftar.find(m => m.kunci === kunciEditMapel);
+      const kolom = 'border-b border-slate-200 px-3 py-2.5';
+      container.innerHTML = `
+        <div class="grid gap-4 xl:grid-cols-[minmax(250px,320px)_1fr]">
+          <section class="self-start space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+            <div>
+              <label for="kelas-kelola-mapel" class="text-sm font-semibold">Kelas</label>
+              <select id="kelas-kelola-mapel" class="mt-1 w-full rounded-lg border p-2 text-sm"
+                      onchange="kelasKelolaMapel = this.value; kunciEditMapel = ''; navigate('kelola-mapel')">
+                ${kelas.map(k => `<option value="${teksHtml(k)}" ${k === kelasKelolaMapel ? 'selected' : ''}>${teksHtml(k)}</option>`).join('')}
+              </select>
+            </div>
+            <form class="space-y-3 border-t border-slate-200 pt-4" onsubmit="simpanMapelKelola(event)">
+              <h2 class="font-semibold text-slate-800">${diedit ? 'Edit Mata Pelajaran' : 'Tambah Mata Pelajaran'}</h2>
+              <div>
+                <label for="nama-kelola-mapel" class="text-sm font-medium">Nama mapel</label>
+                <input id="nama-kelola-mapel" name="nama" type="text" maxlength="120" required
+                       value="${teksHtml(diedit?.nama || '')}" class="mt-1 w-full rounded-lg border p-2 text-sm">
+              </div>
+              <div>
+                <label for="kelompok-kelola-mapel" class="text-sm font-medium">Kelompok rapor</label>
+                <select id="kelompok-kelola-mapel" name="kelompok" class="mt-1 w-full rounded-lg border p-2 text-sm">
+                  ${Object.entries(KELOMPOK_MAPEL).map(([id, nama]) =>
+                    `<option value="${id}" ${id === (diedit?.kelompok || 'pilihan') ? 'selected' : ''}>${nama}</option>`).join('')}
+                </select>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white">${diedit ? 'Simpan Perubahan' : 'Tambah Mapel'}</button>
+                ${diedit ? '<button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick="bukaEditMapel(\'\')">Batal</button>' : ''}
+              </div>
+              <p id="pesan-kelola-mapel" role="status" class="text-sm text-rose-700"></p>
+            </form>
+          </section>
+          <section class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 p-4">
+              <h2 class="font-semibold text-slate-800">Mata Pelajaran · ${teksHtml(kelasKelolaMapel)}</h2>
+              <p class="mt-1 text-xs text-slate-600">Pengaturan kelas ini tersimpan di browser ini. Mapel yang dihapus bisa dipulihkan bersama nilai dan TP yang sudah tersimpan.</p>
+            </div>
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-xs text-slate-600"><tr>
+                ${['Mata pelajaran', 'Kelompok rapor', 'Status', 'Tindakan'].map(nama => `<th class="${kolom}">${nama}</th>`).join('')}
+              </tr></thead>
+              <tbody>
+                ${daftar.map(m => `<tr class="hover:bg-slate-50">
+                  <td class="${kolom}">${teksHtml(m.nama)}</td>
+                  <td class="${kolom}">${KELOMPOK_MAPEL[m.kelompok]}</td>
+                  <td class="${kolom}">${m.nonaktif ? 'Dihapus' : 'Aktif'}</td>
+                  <td class="${kolom}"><div class="flex flex-wrap gap-2">
+                    ${m.nonaktif ? '' : `<button type="button" data-mapel="${teksHtml(m.kunci)}" aria-label="Edit ${teksHtml(m.nama)}"
+                      onclick="bukaEditMapel(this.dataset.mapel)" class="rounded-md border px-2 py-1 text-xs font-semibold text-blue-800">Edit</button>`}
+                    <button type="button" data-mapel="${teksHtml(m.kunci)}" aria-label="${m.nonaktif ? 'Pulihkan' : 'Hapus'} ${teksHtml(m.nama)}"
+                      onclick="ubahStatusMapel(this.dataset.mapel)" class="rounded-md border px-2 py-1 text-xs font-semibold ${m.nonaktif ? 'text-emerald-800' : 'text-rose-700'}">${m.nonaktif ? 'Pulihkan' : 'Hapus'}</button>
+                  </div></td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </section>
+        </div>`;
+    }
+
+    function bukaEditMapel(kunci) {
+      if (currentUser?.role !== 'admin' || currentTab !== 'kelola-mapel') return;
+      kunciEditMapel = kunci;
+      renderKelolaMapel(document.getElementById('main-content'));
+      document.getElementById('nama-kelola-mapel')?.focus();
+    }
+
+    function perbaruiMapelKelola(item) {
+      const kelas = kunciKelasMapel(kelasKelolaMapel);
+      const perubahan = pengaturanMapel.filter(m => m.kelas !== kelas || m.kunci !== item.kunci);
+      perubahan.push({ ...item, kelas });
+      try {
+        localStorage.setItem(KUNCI_PENGATURAN_MAPEL, JSON.stringify(perubahan));
+      } catch (_) {
+        document.getElementById('pesan-kelola-mapel').textContent = 'Pengaturan gagal disimpan di browser.';
+        return;
+      }
+      pengaturanMapel = perubahan;
+      kunciEditMapel = '';
+      renderKelolaMapel(document.getElementById('main-content'));
+    }
+
+    function simpanMapelKelola(event) {
+      event.preventDefault();
+      if (currentUser?.role !== 'admin' || currentTab !== 'kelola-mapel' || !getDaftarKelas().includes(kelasKelolaMapel)) return;
+      const form = new FormData(event.currentTarget);
+      const nama = String(form.get('nama') || '').trim().replace(/\s+/g, ' ');
+      const kelompok = form.get('kelompok');
+      const pesan = document.getElementById('pesan-kelola-mapel');
+      if (!nama || nama.length > 120 || /[<>]/.test(nama) || !Object.hasOwn(KELOMPOK_MAPEL, kelompok)) {
+        pesan.textContent = 'Masukkan nama mapel yang valid dan pilih kelompok rapor.';
+        return;
+      }
+      const daftar = daftarMapelKelola(kelasKelolaMapel);
+      const awal = daftar.find(m => m.kunci === kunciEditMapel && !m.nonaktif);
+      if (kunciEditMapel && !awal) return;
+      if (daftar.some(m => m.kunci !== awal?.kunci &&
+          namaMapelDikenal(m.kunci, kelasKelolaMapel).some(label => label.toLowerCase() === nama.toLowerCase()))) {
+        pesan.textContent = 'Nama sudah dipakai di kelas ini. Jika mapel dihapus, gunakan Pulihkan.';
+        return;
+      }
+      const kelas = kunciKelasMapel(kelasKelolaMapel);
+      const kunci = awal?.kunci || `mapel:${encodeURIComponent(kelas)}:${encodeURIComponent(nama.toLowerCase())}`;
+      const alias = awal ? [...new Set([...awal.alias, awal.nama])].filter(label => label !== nama) : [];
+      perbaruiMapelKelola({ kunci, nama, kelompok, alias, nonaktif: false });
+    }
+
+    function ubahStatusMapel(kunci) {
+      if (currentUser?.role !== 'admin' || currentTab !== 'kelola-mapel' || !getDaftarKelas().includes(kelasKelolaMapel)) return;
+      const daftar = daftarMapelKelola(kelasKelolaMapel);
+      const item = daftar.find(m => m.kunci === kunci);
+      if (!item) return;
+      if (!item.nonaktif) {
+        if (daftar.filter(m => !m.nonaktif).length <= 1) {
+          document.getElementById('pesan-kelola-mapel').textContent = 'Kelas harus memiliki minimal satu mapel aktif.';
+          return;
+        }
+        if (!confirm(`Hapus "${item.nama}" dari kelas ${kelasKelolaMapel}? Mapel ini dapat dipulihkan.`)) return;
+      }
+      perbaruiMapelKelola({ ...item, nonaktif: !item.nonaktif });
+    }
+
     function renderDataMaster(container) {
       const importKelasOptions = getDaftarKelas().map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
-      const importMapelOptions = [...new Set(getDaftarKelas().flatMap(k => getMapelForContext(k)))].map(m => `<option value="${m}" ${m === selectedMapel ? 'selected' : ''}>${namaTampilMapel(m)}</option>`).join('');
       container.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <!-- Panel 1: Impor Excel Model 8335 -->
@@ -5685,7 +5884,7 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div><label class="block text-[11px] font-bold text-slate-500 mb-1">Kelas</label><select id="master-import-kelas" onchange="refreshMasterImportMapel()" class="w-full px-3 py-2 border rounded-lg text-xs bg-white">${importKelasOptions}</select></div>
-              <div><label class="block text-[11px] font-bold text-slate-500 mb-1">Mata Pelajaran</label><select id="master-import-mapel" class="w-full px-3 py-2 border rounded-lg text-xs bg-white">${importMapelOptions}</select></div>
+              <div><label class="block text-[11px] font-bold text-slate-500 mb-1">Mata Pelajaran</label><select id="master-import-mapel" class="w-full px-3 py-2 border rounded-lg text-xs bg-white"></select></div>
             </div>
             <div class="flex flex-wrap gap-2">
               <button onclick="downloadTemplateNilaiDariMaster()" class="px-3 py-2 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold"><i data-lucide="download" class="w-3.5 h-3.5 inline"></i> Unduh Template Excel</button>
@@ -5725,14 +5924,16 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
           </div>
         </div>
       `;
+      refreshMasterImportMapel();
     }
 
     function refreshMasterImportMapel() {
       const kelas = document.getElementById('master-import-kelas')?.value || selectedKelas;
       const select = document.getElementById('master-import-mapel');
       if (!select) return;
-      const mapels = [...new Set(getMapelForContext(kelas))];
-      select.innerHTML = mapels.map(m => `<option value="${m}">${namaTampilMapel(m)}</option>`).join('');
+      const jurusan = db.siswa.find(s => s.kelas === kelas)?.jurusan;
+      const mapels = [...new Set(getMapelForContext(kelas, jurusan))];
+      select.innerHTML = mapels.map(m => `<option value="${teksHtml(m)}" ${m === selectedMapel ? 'selected' : ''}>${teksHtml(namaTampilMapel(m, kelas))}</option>`).join('');
     }
     function setMasterImportContext() {
       selectedKelas = document.getElementById('master-import-kelas')?.value || selectedKelas;
