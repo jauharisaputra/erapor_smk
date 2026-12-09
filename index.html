@@ -48,6 +48,22 @@
       #print-area > .rapor-paket {
         margin: 0 !important;
       }
+      #progres-print-area {
+        page: progres-rapor;
+        margin: 0;
+        color: black;
+      }
+      #progres-print-area tr {
+        break-inside: avoid;
+      }
+      @page progres-rapor {
+        @top-left { content: ""; }
+        @top-center { content: ""; }
+        @top-right { content: ""; }
+        @bottom-left { content: ""; }
+        @bottom-center { content: ""; }
+        @bottom-right { content: counter(page); }
+      }
       #akun-pdf-print-area {
         display: block !important;
         width: 100% !important;
@@ -1092,6 +1108,14 @@
         .join(" ");
     }
 
+    const nilaiTersimpanProgres = new WeakMap();
+    let sinkronProgresTerakhir = null;
+
+    function nilaiAkhirTerisi(nilai) {
+      const angka = Number(nilai);
+      return Number.isFinite(angka) && angka > 0;
+    }
+
     async function syncFromGoogleSheets() {
       if (!GAS_WEB_APP_URL) {
         setSyncBadge('local', 'Mode Lokal (Belum Terhubung GAS)');
@@ -1131,6 +1155,7 @@
             const nilaiRows = json.data.nilai || [];
             const walasRows = json.data.walas || [];
             const kompLokal = loadKomponenLokal();
+            const adaDaftarNilai = Array.isArray(json.data.nilai);
             db.siswa = json.data.siswa.filter(row => {
               const nis = String(row.nis ?? "").trim();
               const status = String(row.status ?? "").trim().toLowerCase();
@@ -1153,6 +1178,16 @@
                   deskripsi: String(n.deskripsi || "")
                 };
               });
+              if (adaDaftarNilai) {
+                const mapelTerisi = new Set(nilaiSiswa
+                  .filter(n => nilaiAkhirTerisi(s.nilaiMapel[n.mapel].nilai))
+                  .map(n => n.mapel));
+                if (s.nilaiMapel[MAPEL_PILIHAN_AKL] && !nilaiSiswa.some(n => n.mapel === MAPEL_PILIHAN_AKL)
+                    && MAPEL_LAMA_PILIHAN_AKL.some(mapel => mapelTerisi.has(mapel))) {
+                  mapelTerisi.add(MAPEL_PILIHAN_AKL);
+                }
+                nilaiTersimpanProgres.set(s, mapelTerisi);
+              }
               pulihkanKomponen(s, nisStr, nilaiSiswa, kompLokal);
               isiNilaiPilihanAkl(s, nilaiSiswa, kompLokal);
               const w = walasRows.find(x => String(x.nis).trim() === nisStr);
@@ -1177,10 +1212,14 @@
               }
               return s;
             });
+            sinkronProgresTerakhir = adaDaftarNilai ? new Date() : null;
+          } else if (Array.isArray(json.data.siswa)) {
+            sinkronProgresTerakhir = null;
           }
           loadBiodataLocal();
           applyBiodata8335TKJ10();
           setSyncBadge('online', `Terhubung Sheets (${db.siswa.length} Siswa)`);
+          return true;
         } else {
           setSyncBadge('local', 'Gagal Muat Sheets');
         }
@@ -1361,6 +1400,8 @@
 
     function logout() {
       currentUser = null;
+      sinkronProgresTerakhir = null;
+      if (currentTab === 'progres-rapor') document.getElementById('main-content').replaceChildren();
       document.getElementById('app-screen').classList.add('hidden');
       document.getElementById('login-screen').classList.remove('hidden');
     }
@@ -1371,6 +1412,7 @@
         { id: 'input-nilai', label: 'Nilai Akademik & TP', icon: 'edit-3', roles: ['guru', 'walas', 'admin'] },
         { id: 'walas-input', label: 'Absensi, Ekskul & PKL', icon: 'clipboard-check', roles: ['walas', 'admin'] },
         { id: 'leger', label: 'Leger Nilai & Peringkat', icon: 'table-2', roles: ['walas', 'admin'] },
+        { id: 'progres-rapor', label: 'Progres Pengisian Rapor', icon: 'list-checks', roles: ['walas', 'admin'] },
         { id: 'cetak-rapor', label: 'Cetak Rapor', icon: 'printer', roles: ['walas', 'admin'] },
         { id: 'akun-guru', label: 'Akun Guru & Wali Kelas', icon: 'users', roles: ['admin'] },
         { id: 'data-master', label: 'Impor Model 8335 & Server', icon: 'upload-cloud', roles: ['admin'] }
@@ -1390,7 +1432,7 @@
 
     function navigate(tabId) {
       // ERAPOR_MENU_GUARD: pembatasan navigasi antarmuka
-      const allowedRoles = {"dashboard":["guru","walas","admin"],"input-nilai":["guru","walas","admin"],"walas-input":["walas","admin"],"leger":["walas","admin"],"cetak-rapor":["walas","admin"],"akun-guru":["admin"],"data-master":["admin"]};
+      const allowedRoles = {"dashboard":["guru","walas","admin"],"input-nilai":["guru","walas","admin"],"walas-input":["walas","admin"],"leger":["walas","admin"],"progres-rapor":["walas","admin"],"cetak-rapor":["walas","admin"],"akun-guru":["admin"],"data-master":["admin"]};
       if (!currentUser || !Object.prototype.hasOwnProperty.call(allowedRoles, tabId) || !allowedRoles[tabId].includes(currentUser.role)) {
         alert('Akses menu ditolak. Anda tidak memiliki izin untuk membuka menu ini.');
         return;
@@ -1415,6 +1457,7 @@
         'input-nilai': 'Input Nilai Akhir & Capaian Kompetensi',
         'walas-input': 'Input Data Wali Kelas (Absensi, Ekskul, PKL)',
         'leger': 'Leger Nilai Kelas & Peringkat',
+        'progres-rapor': 'Progres Pengisian Rapor',
         'cetak-rapor': 'Pratinjau & Cetak Rapor Kurikulum Merdeka',
         'akun-guru': 'Daftar & Bagikan Akun Guru / Wali Kelas',
         'data-master': 'Impor Excel Model 8335 & Konfigurasi Google Sheets'
@@ -1426,6 +1469,7 @@
       if (tabId === 'input-nilai') renderInputNilai(content);
       if (tabId === 'walas-input') renderWalasInput(content);
       if (tabId === 'leger') renderLeger(content);
+      if (tabId === 'progres-rapor') renderProgresRapor(content);
       if (tabId === 'cetak-rapor') renderCetakRapor(content);
       if (tabId === 'akun-guru') renderAkunGuru(content);
       if (tabId === 'data-master') renderDataMaster(content);
@@ -3728,6 +3772,187 @@
         <h3>LEGER NILAI KELAS ${selectedKelas}</h3><p>${db.sekolah.nama} - Tahun Pelajaran ${labelSemesterAktif()}</p><br>${t.html}
         <script>window.onload=()=>window.print()<\\/script></body></html>`);
       w.document.close();
+    }
+
+    // ==================== PROGRES PENGISIAN RAPOR ====================
+    let kelasProgres = 'ALL';
+    let statusProgres = 'semua';
+    const LABEL_STATUS_PROGRES = {
+      semua: 'Semua status',
+      kosong: 'Belum mulai',
+      sebagian: 'Sebagian terisi',
+      lengkap: 'Lengkap'
+    };
+    const ALIAS_MAPEL_PROGRES = {
+      "Pendidikan Agama dan Budi Pekerti": ["Agama"],
+      "Pendidikan Pancasila": ["PKn", "PPKn"],
+      "Pendidikan Jasmani, Olahraga, dan Kesehatan": ["PJOK", "Penjas"],
+      "Seni dan Budaya": ["Seni", "Seni Budaya"],
+      "Projek Ilmu Pengetahuan Alam dan Sosial": ["IPA", "IPAS", "Projek IPAS"],
+      "Kreativitas, Inovasi, dan Kewirausahaan": ["KWU", "KKK", "KIK"],
+      "Koding dan Kecerdasan Artifisial": ["Coding", "Codeing", "Koding", "KKA"],
+      "Sarana dan Prasarana": ["Sarpras"],
+      "Humas dan Keprotokolan": ["Humas", "Humas/MPLB"],
+      "Spreadsheet / Pengolah Angka": ["Spread Sheet", "Spreadsheet", "Pengolah Angka"],
+      "Administrasi Infrastruktur Jaringan": ["AIJ"],
+      "Administrasi Sistem Jaringan": ["ASJ"],
+      "Produk Kreatif & Pemrograman Jaringan": ["PPJ"],
+      "Keamanan Jaringan": ["KJ"],
+      [MAPEL_PILIHAN_AKL]: ["MYOB", "Komputer Akuntansi", "Akuntansi Pemerintah", "Ak. Pemerintah"]
+    };
+
+    function normAmpuProgres(teks) {
+      return String(teks || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function bacaAmpuProgres(ampu) {
+      const pengajaran = String(ampu || '').split(/[—–]/, 1)[0]
+        .replace(/^\s*wali\s+kelas[^|]*(?:\||$)/i, '')
+        .replace(/Mata Pelajaran Pilihan\s*\(Komputer Akuntansi dan Akuntansi Pemerintah\)/gi, 'MYOB');
+      return Array.from(pengajaran.matchAll(/([^()]+)(?:\(([^()]*)\)|$)/g), ([, nama, lingkup]) => {
+        const kelasDiAkhir = !lingkup && nama.match(/\s+kelas\s+((?:XII|XI|X|12|11|10)\b.*)$/i);
+        const namaAmpu = kelasDiAkhir ? nama.slice(0, kelasDiAkhir.index) : nama;
+        const teksLingkup = normAmpuProgres(lingkup || kelasDiAkhir?.[1]).toUpperCase();
+        const prodi = [...new Set(teksLingkup.match(/\b(?:AKL|TKJ|OTKP|MPLB)\b/g))];
+        const kelas = Array.from(teksLingkup.matchAll(/\b(XII|XI|X|12|11|10)\s*(AKL|TKJ|OTKP|MPLB)?\b/g),
+          ([, tingkat, program]) => [detectTingkatKelas(tingkat), normalisasiKelasBinaan(program || (prodi.length === 1 ? prodi[0] : ''))]);
+        return {
+          nama: new Set([namaAmpu, ...namaAmpu.split(/[,;&|]/)].map(normAmpuProgres)),
+          kelas,
+          prodi: prodi.map(normalisasiKelasBinaan)
+        };
+      });
+    }
+
+    function dataProgresRapor(daftarKelas) {
+      const izin = new Set(getKelasBinaan());
+      const akun = db.users.map(u => ({
+        nama: namaTampilGuru(u.nama || u.username, u.username),
+        ampuan: bacaAmpuProgres(u.ampu)
+      }));
+      const kelasDiminta = new Set(daftarKelas.filter(kelas => izin.has(kelas)));
+      const perKelas = new Map();
+
+      for (const s of db.siswa) {
+        const nilai = nilaiTersimpanProgres.get(s);
+        if (!kelasDiminta.has(s.kelas) || !nilai) continue;
+        if (!perKelas.has(s.kelas)) perKelas.set(s.kelas, new Map());
+        const rekap = perKelas.get(s.kelas);
+        const { tingkat, prodi, umum, kejuruan, pilihan, muatanLokal } = getStrukturKurikulumSmk(s.kelas, s.jurusan);
+        const program = normalisasiKelasBinaan(prodi);
+        for (const mapel of [...umum, ...kejuruan, ...pilihan, ...muatanLokal]) {
+          if (MAPEL_TIDAK_DIHITUNG.includes(mapel)) continue;
+          if (!rekap.has(mapel)) rekap.set(mapel, {
+            kelas: s.kelas, mapel, tingkat, program, pilihan: pilihan.includes(mapel), terisi: 0, total: 0
+          });
+          const baris = rekap.get(mapel);
+          baris.total++;
+          if (nilai.has(mapel)) baris.terisi++;
+        }
+      }
+
+      return [...perKelas.values()].flatMap(rekap => [...rekap.values()]).map(baris => {
+        const { mapel, tingkat, program } = baris;
+        const namaMapel = [mapel, namaTampilMapel(mapel), ...(ALIAS_MAPEL_PROGRES[mapel] || [])];
+        if (Object.values(NAMA_DASAR_PROGRAM).includes(mapel)) namaMapel.push("DPK", "Dasar-Dasar Kejuruan");
+        if (mapel === NAMA_KONSENTRASI.AKL) namaMapel.push("Pajak", "Ak. Keuangan", "Praktik Akuntansi");
+        if (mapel === NAMA_KONSENTRASI.TKJ) namaMapel.push("TKBL", "TJKN");
+        const namaNormal = namaMapel.map(normAmpuProgres);
+        const pengampu = akun.filter(u => u.ampuan.some(ampu =>
+          namaNormal.some(nama => ampu.nama.has(nama)) &&
+          (ampu.kelas.length
+            ? ampu.kelas.some(([level, jurusan]) => level === tingkat && (!jurusan || jurusan === program))
+            : (!ampu.prodi.length || ampu.prodi.includes(program)))
+        ));
+        const status = baris.terisi === 0 ? 'kosong' : (baris.terisi === baris.total ? 'lengkap' : 'sebagian');
+        return { ...baris, pengampu, status };
+      }).filter(b => !b.pilihan || b.terisi || b.pengampu.length).sort((a, b) =>
+        (a.pengampu[0]?.nama || '').localeCompare(b.pengampu[0]?.nama || '', 'id') ||
+        a.kelas.localeCompare(b.kelas, 'id', { numeric: true }) || a.mapel.localeCompare(b.mapel, 'id'));
+    }
+
+    function teksHtmlProgres(teks) {
+      return String(teks).replace(/[&<>"']/g, tanda => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[tanda]);
+    }
+
+    function renderProgresRapor(container) {
+      if (!['admin', 'walas'].includes(currentUser?.role)) { container.textContent = 'Akses menu ditolak.'; return; }
+      const daftar = getKelasBinaan();
+      const admin = currentUser.role === 'admin';
+      if (!(admin && kelasProgres === 'ALL') && !daftar.includes(kelasProgres)) kelasProgres = admin ? 'ALL' : daftar[0];
+      const semua = sinkronProgresTerakhir ? dataProgresRapor(kelasProgres === 'ALL' ? daftar : [kelasProgres]) : [];
+      const hasil = semua.filter(b => statusProgres === 'semua' || b.status === statusProgres);
+      const kolom = 'border border-slate-300 px-3 py-2';
+      const rows = hasil.map(({ kelas, mapel, pengampu, terisi, total, status }) => {
+        const namaGuru = pengampu.length === 1 ? teksHtmlProgres(pengampu[0].nama)
+          : (pengampu.length > 1
+              ? `Perlu konfirmasi <span class="block text-xs text-slate-600">${pengampu.map(u => teksHtmlProgres(u.nama)).join(', ')}</span>`
+              : 'Ampuan belum ditemukan');
+        const persen = Math.round(100 * terisi / total);
+        const warna = { kosong: 'text-red-700', sebagian: 'text-amber-800', lengkap: 'text-emerald-700' }[status];
+        return `<tr>
+          <td class="${kolom}">${namaGuru}</td>
+          <td class="${kolom}">${teksHtmlProgres(kelas)}</td>
+          <td class="${kolom}">${teksHtmlProgres(namaTampilMapel(mapel))}</td>
+          <td class="${kolom} text-center">${terisi}/${total}</td>
+          <td class="${kolom} text-center">${total - terisi}</td>
+          <td class="${kolom} ${warna} font-semibold">${persen}% · ${LABEL_STATUS_PROGRES[status]}</td>
+        </tr>`;
+      }).join('');
+      const sinkron = sinkronProgresTerakhir?.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
+      container.innerHTML = `
+        <div class="no-print mb-4 rounded-xl border border-slate-200 bg-white p-4">
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label for="pilih-kelas-progres" class="text-xs font-semibold">Kelas</label>
+              <select id="pilih-kelas-progres" class="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" onchange="kelasProgres = this.value; navigate('progres-rapor')">
+                ${admin ? '<option value="ALL">Semua kelas</option>' : ''}
+                ${daftar.map(k => `<option value="${teksHtmlProgres(k)}" ${k === kelasProgres ? 'selected' : ''}>${teksHtmlProgres(k)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label for="pilih-status-progres" class="text-xs font-semibold">Status nilai</label>
+              <select id="pilih-status-progres" class="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" onchange="statusProgres = this.value; navigate('progres-rapor')">
+                ${Object.entries(LABEL_STATUS_PROGRES).map(([id, label]) => `<option value="${id}" ${id === statusProgres ? 'selected' : ''}>${label}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50" onclick="segarkanProgresRapor(this)">Sinkronkan nilai</button>
+            <button type="button" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" ${hasil.length ? '' : 'disabled'} onclick="cetakProgresRapor()">Ekspor PDF</button>
+          </div>
+        </div>
+        <section id="progres-print-area" class="rounded-xl border border-slate-200 bg-white p-4 print:border-0 print:p-0">
+          <h2 class="text-lg font-bold">Progres Pengisian Rapor</h2>
+          <p class="text-sm">${teksHtmlProgres(db.sekolah.nama)} · ${teksHtmlProgres(labelSemesterAktif())} · ${teksHtmlProgres(kelasProgres === 'ALL' ? 'Semua kelas' : (kelasProgres || 'Kelas binaan'))}</p>
+          ${sinkron ? `<p class="mt-1 text-xs">Sinkron terakhir ${sinkron} WIB · ${LABEL_STATUS_PROGRES[statusProgres]} · ${hasil.length} dari ${semua.length} kelas-mapel</p>` : ''}
+          ${hasil.length ? `
+            <div class="mt-3 overflow-x-auto print:overflow-visible">
+              <table class="w-full border-collapse text-xs">
+                <thead class="bg-slate-100 text-left"><tr>
+                  ${['Guru pengampu', 'Kelas', 'Mata pelajaran', 'Terisi', 'Belum diisi', 'Progres'].map(h => `<th class="${kolom}">${h}</th>`).join('')}
+                </tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+            <p class="mt-3 text-xs text-slate-600">Terisi dihitung dari nilai akhir di Google Sheets yang lebih dari 0. Nama guru mengikuti data Ampu. Mapel pilihan tampil jika ada ampuan atau nilai. PKL dicatat terpisah.</p>` :
+            `<p class="mt-3 text-sm text-slate-600">${!sinkron ? 'Sinkronkan nilai untuk memuat progres dari Google Sheets.' : (!daftar.length ? 'Belum ada kelas yang dapat diakses.' : 'Tidak ada data yang sesuai dengan filter.')}</p>`}
+        </section>`;
+    }
+
+    async function segarkanProgresRapor(tombol) {
+      if (!['admin', 'walas'].includes(currentUser?.role)) return;
+      tombol.disabled = true;
+      const berhasil = await syncFromGoogleSheets();
+      tombol.disabled = false;
+      if (currentTab !== 'progres-rapor' || !currentUser) return;
+      renderProgresRapor(document.getElementById('main-content'));
+      if (!berhasil || !sinkronProgresTerakhir) alert('Data nilai belum berhasil diperbarui dari Google Sheets.');
+    }
+
+    function cetakProgresRapor() {
+      if (!['admin', 'walas'].includes(currentUser?.role) || currentTab !== 'progres-rapor') return;
+      if (document.querySelector('#progres-print-area tbody tr')) window.print();
     }
 
     function buildSingleRaporHtml(s, includeCoverBiodata = true) {
