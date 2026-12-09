@@ -639,6 +639,9 @@
       TKJ: "Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)"
     };
 
+    const MAPEL_PILIHAN_AKL = "Mata Pelajaran Pilihan (Komputer Akuntansi dan Akuntansi Pemerintah)";
+    const MAPEL_LAMA_PILIHAN_AKL = ["Komputer Akuntansi (MYOB)", "Akuntansi Pemerintah / Lembaga"];
+
     const MAPEL_PILIHAN_BY_PRODI = {
       OTKP: [
         "Koding dan Kecerdasan Artifisial",
@@ -647,10 +650,7 @@
         "Kepegawaian",
         "Humas dan Keprotokolan"
       ],
-      AKL: [
-        "Komputer Akuntansi (MYOB)",
-        "Akuntansi Pemerintah / Lembaga"
-      ],
+      AKL: [MAPEL_PILIHAN_AKL],
       TKJ: [
         "Koding dan Kecerdasan Artifisial",
         "Spreadsheet / Pengolah Angka",
@@ -1038,9 +1038,9 @@
       });
       try { localStorage.setItem(KOMP_KEY, JSON.stringify(m)); } catch (e) {}
     }
-    function pulihkanKomponen(s, nisStr, nilaiRows, komp) {
+    function pulihkanKomponen(s, nisStr, nilaiSiswa, komp) {
       // 1) komponen yang dikirim server (bila Apps Script sudah mendukung)
-      nilaiRows.filter(n => String(n.nis).trim() === nisStr).forEach(n => {
+      nilaiSiswa.forEach(n => {
         const raw = n.komponen_json || n.komponen;
         const tgt = s.nilaiMapel[n.mapel];
         if (!raw || !tgt) return;
@@ -1058,6 +1058,24 @@
           if (kl.dirty) tgt.nilai = kl.na;
         }
       });
+    }
+
+    function isiNilaiPilihanAkl(s, nilaiSiswa, komp) {
+      const gabungan = s.nilaiMapel[MAPEL_PILIHAN_AKL];
+      if (!gabungan || nilaiSiswa.some(n => n.mapel === MAPEL_PILIHAN_AKL)
+          || komp[s.nis + '||' + MAPEL_PILIHAN_AKL]?.dirty) return;
+
+      const nilaiLama = MAPEL_LAMA_PILIHAN_AKL
+        .map(mapel => ({ mapel, data: s.nilaiMapel[mapel] }))
+        .filter(({ data }) => Number.isFinite(Number(data?.nilai)) && Number(data.nilai) > 0);
+      if (!nilaiLama.length) return;
+
+      // Nilai 0 menandakan belum diisi. Pertahankan baris lama untuk referensi.
+      gabungan.nilai = Math.round(nilaiLama.reduce((total, { data }) => total + Number(data.nilai), 0) / nilaiLama.length);
+      gabungan.deskripsi = nilaiLama
+        .filter(({ data }) => data.deskripsi)
+        .map(({ mapel, data }) => `${mapel}: ${data.deskripsi}`)
+        .join(" ");
     }
 
     async function syncFromGoogleSheets() {
@@ -1112,7 +1130,8 @@
                 kelas: String(row.kelas || "").trim(),
                 jurusan: String(row.jurusan || "").trim()
               });
-              nilaiRows.filter(n => String(n.nis).trim() === nisStr).forEach(n => {
+              const nilaiSiswa = nilaiRows.filter(n => String(n.nis).trim() === nisStr);
+              nilaiSiswa.forEach(n => {
                 s.nilaiMapel[n.mapel] = {
                   nilai: Number(n.nilai_akhir) || 0,
                   tercapai: n.tp_tercapai ? String(n.tp_tercapai).split(",").map(x => x.trim()).filter(Boolean) : [],
@@ -1120,7 +1139,8 @@
                   deskripsi: String(n.deskripsi || "")
                 };
               });
-              pulihkanKomponen(s, nisStr, nilaiRows, kompLokal);
+              pulihkanKomponen(s, nisStr, nilaiSiswa, kompLokal);
+              isiNilaiPilihanAkl(s, nilaiSiswa, kompLokal);
               const w = walasRows.find(x => String(x.nis).trim() === nisStr);
               if (w) {
                 s.absensi = { sakit: Number(w.sakit) || 0, izin: Number(w.izin) || 0, alpa: Number(w.alpa) || 0 };
@@ -2453,6 +2473,13 @@
           "menyusun siklus akuntansi perusahaan jasa dan dagang secara akurat",
           "mengoperasikan aplikasi komputer akuntansi (MYOB) untuk pencatatan transaksi",
           "menerapkan pencatatan akuntansi lembaga/pemerintah sesuai standar akuntansi"
+        ]
+      },
+      [MAPEL_PILIHAN_AKL]: {
+        cp: "Peserta didik mampu menggunakan komputer akuntansi (MYOB) dan menerapkan pencatatan akuntansi pemerintah sesuai standar yang berlaku.",
+        atpTp: [
+          "mengoperasikan aplikasi komputer akuntansi (MYOB) untuk pencatatan transaksi",
+          "menerapkan pencatatan akuntansi pemerintah sesuai standar akuntansi"
         ]
       },
       "Dasar-Dasar Teknik Jaringan Komputer dan Telekomunikasi": {
