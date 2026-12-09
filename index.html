@@ -1176,6 +1176,23 @@
       }
     }
 
+    // Nama untuk tampilan. Data akun dan kunci penilaian tetap memakai nama tersimpan.
+    const NAMA_LENGKAP_GURU = new Map([
+      ["rolin", ["Rolin", "Rolin, S.Th, S.Pd"]],
+      ["reweni", ["Reweni", "Reweni, S.Pd"]],
+      ["along", ["Along", "Along, S.Pd"]],
+      ["novelia", ["Novelia", "Novelia, B.Ed"]],
+      ["rasip", ["Rasip", "Rasip, S.Pd"]],
+      ["surianto", ["Surianto", "Surianto, S.Pd.K"]]
+    ]);
+
+    function namaTampilGuru(nama, username) {
+      const namaAkun = NAMA_LENGKAP_GURU.get(String(username || "").trim().toLowerCase());
+      return namaAkun && String(nama || "").trim().toLowerCase() === namaAkun[0].toLowerCase()
+        ? namaAkun[1]
+        : nama;
+    }
+
     // ==================== AUTH & NAVIGASI ====================
     document.getElementById('login-form').addEventListener('submit', async function(e) {
       e.preventDefault();
@@ -1246,9 +1263,10 @@
       }
 
       currentUser.loginUsername = username;
+      currentUser.namaTampil = namaTampilGuru(currentUser.nama, username);
       selectedKelasAkademik = 'ALL';
       selectedKelas = 'ALL';
-      document.getElementById('user-name').textContent = currentUser.nama;
+      document.getElementById('user-name').textContent = currentUser.namaTampil;
       document.getElementById('user-role-label').textContent = currentUser.roleLabel;
       document.getElementById('badge-semester').textContent = currentUser.semester;
 
@@ -1267,7 +1285,7 @@
     // ==================== GANTI PASSWORD MANDIRI ====================
     function bukaGantiPassword() {
       if (!currentUser) return;
-      document.getElementById('gp-info').textContent = `${currentUser.nama} (${currentUser.loginUsername || '-'})`;
+      document.getElementById('gp-info').textContent = `${currentUser.namaTampil} (${currentUser.loginUsername || '-'})`;
       ['gp-lama', 'gp-baru', 'gp-ulang'].forEach(id => { document.getElementById(id).value = ''; });
       const p = document.getElementById('gp-pesan');
       p.classList.add('hidden'); p.textContent = '';
@@ -2027,7 +2045,7 @@
                 </div>
                 <div class="text-xs bg-white border border-slate-200 px-3 py-1.5 rounded-lg">
                   <span class="text-[10px] font-bold uppercase text-slate-400 block">Pengajar Aktif</span>
-                  <span class="font-semibold text-blue-900">${currentUser ? currentUser.nama : 'Guru'}</span>
+                  <span class="font-semibold text-blue-900">${currentUser ? currentUser.namaTampil : 'Guru'}</span>
                 </div>
               </div>
               <div class="flex flex-wrap gap-2">
@@ -2061,7 +2079,7 @@
             <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                  <i data-lucide="settings-2" class="w-4 h-4 text-indigo-700"></i> Pengaturan Penilaian Khusus: ${currentUser ? currentUser.nama : 'Guru'} — ${namaTampilMapel(mapelAktif)} (${selectedKelas})
+                  <i data-lucide="settings-2" class="w-4 h-4 text-indigo-700"></i> Pengaturan Penilaian Khusus: ${currentUser ? currentUser.namaTampil : 'Guru'} — ${namaTampilMapel(mapelAktif)} (${selectedKelas})
                 </span>
                 <span class="text-[11px] text-indigo-800">Tersimpan terpisah per guru, kelas &amp; mapel (aman jika 1 mapel diampu 2 guru berbeda).</span>
               </div>
@@ -2539,7 +2557,7 @@
       const fase = struktur.tingkat === "X" ? "Fase E (Kelas X)" : "Fase F (Kelas XI–XII)";
       const ref = getReferensiMapel(mapelAktif);
 
-      document.getElementById('modal-tp-subtitle').textContent = `Pengajar: ${currentUser ? currentUser.nama : 'Guru'} | Mapel: ${namaTampilMapel(mapelAktif)} (${selectedKelas})`;
+      document.getElementById('modal-tp-subtitle').textContent = `Pengajar: ${currentUser ? currentUser.namaTampil : 'Guru'} | Mapel: ${namaTampilMapel(mapelAktif)} (${selectedKelas})`;
       document.getElementById('modal-cp-fase').textContent = fase;
       document.getElementById('modal-cp-text').textContent = ref.cp;
 
@@ -4779,7 +4797,7 @@
     function formatPesanAkun(u) {
       const appUrl = window.location.origin + window.location.pathname;
       const roleText = u.role === 'walas' ? 'Wali Kelas' : (u.role === 'admin' ? 'Admin / Kurikulum' : 'Guru Mata Pelajaran');
-      return `Yth. Bapak/Ibu *${u.nama}*,\n\nBerikut adalah informasi akun login aplikasi *e-Rapor SMK Filadelfia Pemangkat*:\n\n• *Link Aplikasi:* ${appUrl}\n• *Peran:* ${roleText}\n• *Ampu:* ${u.ampu || '-'}\n• *Username:* ${u.username}\n• *Password:* ${u.password}\n\nSilakan login menggunakan data di atas. Terima kasih.`;
+      return `Yth. Bapak/Ibu *${namaTampilGuru(u.nama, u.username)}*,\n\nBerikut adalah informasi akun login aplikasi *e-Rapor SMK Filadelfia Pemangkat*:\n\n• *Link Aplikasi:* ${appUrl}\n• *Peran:* ${roleText}\n• *Ampu:* ${u.ampu || '-'}\n• *Username:* ${u.username}\n• *Password:* ${u.password}\n\nSilakan login menggunakan data di atas. Terima kasih.`;
     }
 
     function copyPesanAkun(idx) {
@@ -4804,7 +4822,7 @@
       if (!db.users.length) return;
       const appUrl = window.location.origin + window.location.pathname;
       const header = `*DAFTAR AKUN e-RAPOR SMK FILADELFIA PEMANGKAT*\nLink: ${appUrl}\n----------------------------------------\n`;
-      const body = db.users.map((u, i) => `${i + 1}. *${u.nama}* (${u.role.toUpperCase()} - ${u.ampu || '-'})\n   User: \`${u.username}\` | Pass: \`${u.password}\``).join('\n\n');
+      const body = db.users.map((u, i) => `${i + 1}. *${namaTampilGuru(u.nama, u.username)}* (${u.role.toUpperCase()} - ${u.ampu || '-'})\n   User: \`${u.username}\` | Pass: \`${u.password}\``).join('\n\n');
       navigator.clipboard.writeText(header + body).then(() => {
         alert(`Seluruh ${db.users.length} akun berhasil disalin ke clipboard!`);
       });
@@ -4824,7 +4842,7 @@
         return `
           <tr>
             <td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:center;">${idx + 1}</td>
-            <td style="border:1px solid #cbd5e1;padding:6px 10px;font-weight:600;">${u.nama}</td>
+            <td style="border:1px solid #cbd5e1;padding:6px 10px;font-weight:600;">${namaTampilGuru(u.nama, u.username)}</td>
             <td style="border:1px solid #cbd5e1;padding:6px 10px;font-family:monospace;font-weight:600;color:#1e3a8a;">${u.username}</td>
             <td style="border:1px solid #cbd5e1;padding:6px 10px;font-family:monospace;">${passDefault}</td>
           </tr>
@@ -4875,10 +4893,14 @@
     }
 
     function renderAkunGuru(container) {
-      const filtered = db.users.map((u, originalIdx) => ({ ...u, originalIdx })).filter(u => {
+      const filtered = db.users.map((u, originalIdx) => ({
+        ...u,
+        originalIdx,
+        namaTampil: namaTampilGuru(u.nama, u.username)
+      })).filter(u => {
         const matchRole = filterRoleAkun === 'ALL' || u.role === filterRoleAkun;
         const q = searchAkunQuery.toLowerCase();
-        const matchQuery = !q || u.nama.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || (u.ampu || '').toLowerCase().includes(q);
+        const matchQuery = !q || u.namaTampil.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || (u.ampu || '').toLowerCase().includes(q);
         return matchRole && matchQuery;
       });
 
@@ -4893,7 +4915,7 @@
         return `
           <tr class="border-b hover:bg-slate-50">
             <td class="p-3 text-center font-medium">${idx + 1}</td>
-            <td class="p-3 font-semibold text-slate-800">${u.nama}</td>
+            <td class="p-3 font-semibold text-slate-800">${u.namaTampil}</td>
             <td class="p-3">${roleBadge}</td>
             <td class="p-3 text-xs text-slate-600">${u.ampu || '-'}</td>
             <td class="p-3 font-mono text-xs text-blue-900 font-semibold">${u.username}</td>
