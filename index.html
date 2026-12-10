@@ -91,9 +91,11 @@
       .rapor-sheet.rapor-sampul {
         min-height: 265mm;
       }
-      .rapor-tabel-akademik tr {
+      .rapor-tabel-akademik tr,
+      .rapor-tabel-akademik .rapor-awal-kelompok {
         break-inside: avoid;
       }
+      .rapor-judul-akademik,
       .rapor-tabel-akademik .rapor-judul-kelompok {
         break-after: avoid;
       }
@@ -4234,6 +4236,18 @@
           </tr>
         `;
       }).join('');
+      const renderKelompok = (judul, mapel) => {
+        if (!mapel.length) return '';
+        return `
+          <tbody class="rapor-awal-kelompok">
+            <tr class="rapor-judul-kelompok">
+              <td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">${judul}</td>
+            </tr>
+            ${renderRows(mapel.slice(0, 1), 1)}
+          </tbody>
+          ${mapel.length > 1 ? `<tbody>${renderRows(mapel.slice(1), 2)}</tbody>` : ''}
+        `;
+      };
 
       const halamanNilaiHtml = `
         <div class="rapor-sheet bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">
@@ -4261,7 +4275,7 @@
             </tr>
           </table>
 
-          <p class="font-bold text-xs mb-1.5">A. NILAI AKADEMIK</p>
+          <p class="rapor-judul-akademik font-bold text-xs mb-1.5">A. NILAI AKADEMIK</p>
           <table class="rapor-tabel-akademik w-full table-fixed border-collapse border border-black text-xs mb-5">
             <colgroup>
               <col class="w-[6%]">
@@ -4277,12 +4291,12 @@
                 <th class="border border-black px-2 py-1.5">Capaian Kompetensi</th>
               </tr>
             </thead>
-            <tbody>
-              ${mapelTerisi.umum.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">A. Kelompok Mata Pelajaran Umum</td></tr>${renderRows(mapelTerisi.umum, 1)}` : ""}
-              ${mapelTerisi.kejuruan.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>${renderRows(mapelTerisi.kejuruan, 1)}` : ""}
-              ${mapelTerisi.pilihan.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>${renderRows(mapelTerisi.pilihan, 1)}` : ""}
-              ${!mapelTerisi.umum.length && !mapelTerisi.kejuruan.length && !mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-3 text-center italic">Nilai mata pelajaran belum diisi.</td></tr>` : ""}
-            </tbody>
+            ${renderKelompok('A. Kelompok Mata Pelajaran Umum', mapelTerisi.umum)}
+            ${renderKelompok('B. Kelompok Mata Pelajaran Kejuruan', mapelTerisi.kejuruan)}
+            ${renderKelompok('C. Mata Pelajaran Pilihan &amp; Muatan Lokal', mapelTerisi.pilihan)}
+            ${!mapelTerisi.umum.length && !mapelTerisi.kejuruan.length && !mapelTerisi.pilihan.length ? `
+              <tbody><tr><td colspan="4" class="border border-black px-2 py-3 text-center italic">Nilai mata pelajaran belum diisi.</td></tr></tbody>
+            ` : ''}
             <tbody class="break-inside-avoid bg-gray-50 font-bold">
               ${[['Total Nilai', ringkasanNilai.total], ['Rata-rata', ringkasanNilai.rata]].map(([label, nilai]) => `
                 <tr>
