@@ -91,6 +91,12 @@
       .rapor-sheet.rapor-sampul {
         min-height: 265mm;
       }
+      .rapor-tabel-akademik tr {
+        break-inside: avoid;
+      }
+      .rapor-tabel-akademik .rapor-judul-kelompok {
+        break-after: avoid;
+      }
       @page { size: A4 portrait; margin: 1.5cm; }
     }
   </style>
@@ -4256,7 +4262,7 @@
           </table>
 
           <p class="font-bold text-xs mb-1.5">A. NILAI AKADEMIK</p>
-          <table class="w-full table-fixed border-collapse border border-black text-xs mb-5">
+          <table class="rapor-tabel-akademik w-full table-fixed border-collapse border border-black text-xs mb-5">
             <colgroup>
               <col class="w-[6%]">
               <col class="w-[26%]">
@@ -4272,9 +4278,9 @@
               </tr>
             </thead>
             <tbody>
-              ${mapelTerisi.umum.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">A. Kelompok Mata Pelajaran Umum</td></tr>${renderRows(mapelTerisi.umum, 1)}` : ""}
-              ${mapelTerisi.kejuruan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>${renderRows(mapelTerisi.kejuruan, 1)}` : ""}
-              ${mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>${renderRows(mapelTerisi.pilihan, 1)}` : ""}
+              ${mapelTerisi.umum.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">A. Kelompok Mata Pelajaran Umum</td></tr>${renderRows(mapelTerisi.umum, 1)}` : ""}
+              ${mapelTerisi.kejuruan.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>${renderRows(mapelTerisi.kejuruan, 1)}` : ""}
+              ${mapelTerisi.pilihan.length ? `<tr class="rapor-judul-kelompok"><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>${renderRows(mapelTerisi.pilihan, 1)}` : ""}
               ${!mapelTerisi.umum.length && !mapelTerisi.kejuruan.length && !mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-3 text-center italic">Nilai mata pelajaran belum diisi.</td></tr>` : ""}
             </tbody>
             <tbody class="break-inside-avoid bg-gray-50 font-bold">
