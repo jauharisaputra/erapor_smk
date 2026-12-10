@@ -3881,10 +3881,16 @@
     let legerUrut = 'peringkat';
     const MAPEL_TIDAK_DIHITUNG = ["Praktik Kerja Lapangan"];
     function labelSemesterAktif() { return (currentUser && currentUser.semester) || (document.getElementById('badge-semester') || {}).textContent || '2026/2027 Ganjil'; }
-    function hitungRingkasNilai(s) {
+    function hitungRingkasNilai(s, { hanyaNilaiRapor = false } = {}) {
       const daftar = getMapelForContext(s.kelas, s.jurusan).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
       let total = 0, jml = 0;
-      daftar.forEach(m => { const n = Number((s.nilaiMapel[m] || {}).nilai); if (Number.isFinite(n) && n > 0) { total += n; jml++; } });
+      for (const mapel of daftar) {
+        const nilai = Number(s.nilaiMapel[mapel]?.nilai);
+        if (!nilaiAkhirTerisi(nilai)) continue;
+        if (hanyaNilaiRapor && masalahBatasNilai(nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan))) continue;
+        total += nilai;
+        jml++;
+      }
       return { total, jml, rata: jml ? total / jml : 0 };
     }
     function dataLeger(kelas) {
@@ -4206,6 +4212,7 @@
         kejuruan: struktur.kejuruan.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
         pilihan: [...struktur.pilihan, ...struktur.muatanLokal].filter(m => isNilaiMapelTerisi(s.nilaiMapel[m]))
       };
+      const ringkasanNilai = hitungRingkasNilai(s, { hanyaNilaiRapor: true });
       const renderRows = (list, startNo) => list.map((mapel, i) => {
         const data = s.nilaiMapel[mapel];
         const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
@@ -4266,6 +4273,15 @@
               ${mapelTerisi.kejuruan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">B. Kelompok Mata Pelajaran Kejuruan</td></tr>${renderRows(mapelTerisi.kejuruan, 1)}` : ""}
               ${mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">C. Mata Pelajaran Pilihan &amp; Muatan Lokal</td></tr>${renderRows(mapelTerisi.pilihan, 1)}` : ""}
               ${!mapelTerisi.umum.length && !mapelTerisi.kejuruan.length && !mapelTerisi.pilihan.length ? `<tr><td colspan="4" class="border border-black px-2 py-3 text-center italic">Nilai mata pelajaran belum diisi.</td></tr>` : ""}
+            </tbody>
+            <tbody class="break-inside-avoid bg-gray-50 font-bold">
+              ${[['Total Nilai', ringkasanNilai.total], ['Rata-rata', ringkasanNilai.rata]].map(([label, nilai]) => `
+                <tr>
+                  <th scope="row" colspan="2" class="border border-black px-2 py-1.5 text-right">${label}</th>
+                  <td class="border border-black px-1 py-1.5 text-center">${ringkasanNilai.jml ? fmtAngka(nilai) : '—'}</td>
+                  <td class="border border-black"></td>
+                </tr>
+              `).join('')}
             </tbody>
           </table>
 
