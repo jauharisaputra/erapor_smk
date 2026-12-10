@@ -1,0 +1,21 @@
+# Progres e-Rapor SMK
+
+## Gabungkan Nilai 2 Guru
+
+- Fitur tersedia di **Nilai Akademik & TP → Impor Nilai melalui Excel → Gabungkan Nilai 2 Guru** untuk admin dan guru yang mengampu kelas serta mapel pilihan. Wali kelas dapat menggunakannya melalui ampuan mengajar.
+- Aplikasi mencocokkan NIS, memvalidasi kelas dan mapel, menandai nilai kosong, NIS duplikat, nilai di luar skala, dan siswa yang hanya muncul di salah satu file.
+- Bobot awal 50:50. Pratinjau menampilkan nilai kedua guru, komponen gabungan, nilai akhir, dan catatan. Komponen yang tersedia pada satu file memakai nilai guru tersebut. Kolom yang tersedia pada kedua file memerlukan dua nilai.
+- **Terapkan Nilai** mengisi draf di tabel. **Simpan Nilai** memakai alur pengiriman yang sudah ada. Hasil bisa diunduh sebagai Excel.
+
+## File dan hasil pengujian
+
+- `index.html` memuat antarmuka, validasi, kalkulasi, draf, dan ekspor. Di workspace, `apps-script/RuangKerja.gs` juga memvalidasi struktur draf komponen untuk integrasi Apps Script baru.
+- Kedua contoh X TKJ diuji melalui browser. Salinan file kedua diberi NIS, kelas, dan mapel dari kecocokan nama tepat yang disetujui. Pemetaan TP file kedua hanya ke TP2. Pada bobot 50:50, 24 siswa cocok dan menghasilkan 72 nilai komponen. Sebanyak 22 siswa memenuhi KKM 70.
+- Uji meliputi urutan berbeda, nilai kosong, nol, duplikat, NIS asing, bobot, perbedaan kelas atau mapel, pembatasan ampuan, batal, unduhan, draf sesudah muat ulang, tampilan HP, dan pengiriman sebagian ke server simulasi. Uji regresi mencakup impor Excel, nilai akhir langsung, remedial, dan progres rapor.
+- Uji progres lama mengharapkan label konfirmasi untuk pengampu khusus. Ekspektasi tersebut sudah berbeda pada versi rilis sebelumnya. Setelah memakai perilaku rilis sebagai acuan, pengujian progres lulus sebelum dan setelah perubahan.
+
+## Rilis dan tindak lanjut
+
+- Commit web sebelum fitur ini adalah `dc6d433`. Gunakan `git log --oneline -- index.html DEV_PROGRESS.md` untuk melihat commit penggabungan terbaru.
+- Pengujian penyimpanan dilakukan dengan server simulasi. Pengiriman nilai siswa di produksi memerlukan peninjauan dan tindakan **Simpan Nilai** oleh pengguna.
+- Apps Script lama mendukung pengiriman nilai resmi melalui alur yang ada. Draf lintas perangkat dan validasi draf di server mengikuti aktivasi Apps Script baru yang masih tertunda.
