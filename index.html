@@ -4211,10 +4211,10 @@
         const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
         return `
           <tr>
-            <td class="border border-black px-2 py-1.5 text-center">${startNo + i}</td>
-            <td class="border border-black px-2 py-1.5">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
-            <td class="border border-black px-2 py-1.5 text-center font-bold">${masalah || data.nilai}</td>
-            <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed">${data.deskripsi || "-"}</td>
+            <td class="border border-black px-1 py-1.5 text-center">${startNo + i}</td>
+            <td class="border border-black px-2 py-1.5 break-words">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
+            <td class="border border-black px-1 py-1.5 text-center font-bold break-words">${masalah || data.nilai}</td>
+            <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed break-words">${data.deskripsi || "-"}</td>
           </tr>
         `;
       }).join('');
@@ -4246,12 +4246,18 @@
           </table>
 
           <p class="font-bold text-xs mb-1.5">A. NILAI AKADEMIK</p>
-          <table class="w-full border-collapse border border-black text-xs mb-5">
+          <table class="w-full table-fixed border-collapse border border-black text-xs mb-5">
+            <colgroup>
+              <col class="w-[6%]">
+              <col class="w-[26%]">
+              <col class="w-[10%]">
+              <col>
+            </colgroup>
             <thead>
               <tr class="bg-gray-100">
-                <th class="border border-black px-2 py-1.5 w-10">No</th>
-                <th class="border border-black px-2 py-1.5 w-64">Mata Pelajaran</th>
-                <th class="border border-black px-2 py-1.5 w-20">Nilai Akhir</th>
+                <th class="border border-black px-1 py-1.5">No</th>
+                <th class="border border-black px-2 py-1.5">Mata Pelajaran</th>
+                <th class="border border-black px-1 py-1.5">Nilai Akhir</th>
                 <th class="border border-black px-2 py-1.5">Capaian Kompetensi</th>
               </tr>
             </thead>
@@ -4285,8 +4291,8 @@
             </tbody>
           </table>
 
-          <div class="grid grid-cols-2 gap-4 mb-5 text-xs">
-            <div>
+          <div class="space-y-4 mb-5 text-xs">
+            <div class="break-inside-avoid">
               <p class="font-bold mb-1.5">C. EKSTRAKURIKULER</p>
               <table class="w-full border-collapse border border-black">
                 <thead>
@@ -4303,7 +4309,7 @@
                 </tbody>
               </table>
             </div>
-            <div>
+            <div class="break-inside-avoid">
               <p class="font-bold mb-1.5">D. KETIDAKHADIRAN</p>
               <table class="w-full border-collapse border border-black">
                 <tr><td class="border border-black px-2 py-1">Sakit</td><td class="border border-black px-2 py-1 w-24 text-center">${s.absensi.sakit} hari</td></tr>
