@@ -4182,6 +4182,9 @@
       const struktur = getStrukturKurikulumSmk(s.kelas, s.jurusan);
       const fase = struktur.tingkat === "X" ? "E" : "F";
       const labelBidang = struktur.tingkat === "X" ? "Program Keahlian" : "Konsentrasi Keahlian";
+      const namaBidang = struktur.tingkat !== "X" && struktur.prodi === "OTKP" && /OTKP|MPLB|perkantoran/i.test(`${s.kelas} ${s.jurusan}`)
+        ? "Manajemen Perkantoran dan Layanan Bisnis"
+        : s.jurusan;
 
       const isNilaiMapelTerisi = (data) => {
         // Mapel yang tidak memiliki objek nilai (dihapus) tidak dicetak.
@@ -4243,7 +4246,7 @@
               <td class="py-0.5">Fase</td><td>:</td><td>${fase}</td>
             </tr>
             <tr>
-              <td class="py-0.5">${labelBidang}</td><td>:</td><td>${s.jurusan}</td>
+              <td class="py-0.5">${labelBidang}</td><td>:</td><td>${teksHtml(namaBidang || '')}</td>
               <td class="py-0.5">Semester</td><td>:</td><td>${semester}</td>
             </tr>
             <tr>
