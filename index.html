@@ -1468,6 +1468,9 @@
     }
 
     const nilaiTersimpanProgres = new WeakMap();
+    const nilaiResmiTinjauan = new WeakMap();
+    const MAPEL_PENGATURAN_BERSAMA = '__erapor_pengaturan_penilaian_v1__';
+    let pengaturanBersama = new Map();
     let sinkronProgresTerakhir = null;
 
     function nilaiAkhirTerisi(nilai) {
@@ -1537,8 +1540,10 @@
               })
               .filter(u => u.username && !deletedSet.has(u.username.toLowerCase()));
           }
-          if (json.data.tpList && json.data.tpList.length > 0) {
-            db.tpList = json.data.tpList.map(t => ({
+          if (Array.isArray(json.data.tpList)) {
+            muatPengaturanBersama(json.data.tpList);
+            const daftarTP = json.data.tpList.filter(t => t.mapel !== MAPEL_PENGATURAN_BERSAMA);
+            if (daftarTP.length) db.tpList = daftarTP.map(t => ({
               id: String(t.id_tp),
               mapel: String(t.mapel || "Dasar-Dasar Kejuruan"),
               teks: String(t.deskripsi_tp)
@@ -1560,6 +1565,7 @@
                 jurusan: String(row.jurusan || "").trim()
               });
               const nilaiSiswa = nilaiRows.filter(n => String(n.nis).trim() === nisStr);
+              nilaiResmiTinjauan.set(s, new Map(nilaiSiswa.map(n => [n.mapel, n])));
               nilaiSiswa.forEach(n => {
                 s.nilaiMapel[n.mapel] = {
                   nilai: Number(n.nilai_akhir) || 0,
@@ -1816,6 +1822,9 @@
         ruangKerja = null;
       }
       currentUser = null;
+      lihatPengaturanPengampu = false;
+      pengampuDitinjau = '';
+      pengaturanBersama = new Map();
       sinkronProgresTerakhir = null;
       currentTab = 'dashboard';
       document.getElementById('main-content').replaceChildren();
@@ -1865,6 +1874,10 @@
           selectedKelas = pilihan.kelas;
           selectedMapel = pilihan.mapel;
         }
+      }
+      if (tabId !== 'input-nilai') {
+        lihatPengaturanPengampu = false;
+        pengampuDitinjau = '';
       }
       currentTab = tabId;
       document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -2167,6 +2180,7 @@
     }
 
     function updatePenilaianConfigField(field, rawValue, refresh = true) {
+      if (wajibTinjauNilai() || lihatPengaturanPengampu) return;
       const cfg = getPenilaianConfig(selectedKelas, selectedMapel);
       if (['useBobot', 'pakaiSumatifAkhir', 'inputLangsung'].includes(field)) {
         cfg[field] = !!rawValue;
@@ -2430,9 +2444,185 @@
       lucide.createIcons();
     }
 
+    let lihatPengaturanPengampu = false;
+    let pengampuDitinjau = '';
+    let sedangBagikanPengaturan = false;
+
+    function kunciPengaturanBersama({ semester, kelas, mapel, guru }) {
+      return JSON.stringify([semester, kelas, mapel, guru]);
+    }
+
+    function pengaturanBersamaValid(data) {
+      const cfg = data?.config;
+      const angka = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
+      return data && ['semester', 'kelas', 'mapel', 'guru'].every(k => typeof data[k] === 'string' && data[k]) &&
+        cfg && angka(cfg.kkm, 1, 100) &&
+        Number.isInteger(cfg.jumlahTp) && angka(cfg.jumlahTp, 1, 100) &&
+        Number.isInteger(cfg.jumlahFormatif) && angka(cfg.jumlahFormatif, 0, 6) &&
+        ['useBobot', 'pakaiSumatifAkhir', 'inputLangsung'].every(k => typeof cfg[k] === 'boolean') &&
+        ['bobotFormatif', 'bobotSumatifLm', 'bobotSumatifAkhir'].every(k => angka(cfg[k], 0, 100)) &&
+        Array.isArray(data.tp) && data.tp.length === (cfg.inputLangsung ? 0 : cfg.jumlahTp) &&
+        data.tp.every(teks => typeof teks === 'string' && teks.trim());
+    }
+
+    function muatPengaturanBersama(barisTp) {
+      const catatan = new Map();
+      for (const row of barisTp) {
+        if (row.mapel !== MAPEL_PENGATURAN_BERSAMA) continue;
+        try {
+          const data = JSON.parse(row.deskripsi_tp);
+          if (pengaturanBersamaValid(data)) catatan.set(kunciPengaturanBersama(data), data);
+        } catch (_) {}
+      }
+      pengaturanBersama = catatan;
+    }
+
+    function pengaturanPengampuTerbit(kelas, mapel) {
+      return [...pengaturanBersama.values()]
+        .filter(p => p.semester === currentUser?.semester && p.kelas === kelas && p.mapel === mapel)
+        .flatMap(p => {
+          const guru = db.users.find(u => String(u.username).trim().toLowerCase() === p.guru);
+          return akunMengampuMapel(guru, kelas, mapel) ? [{ ...p, nama: namaTampilGuru(guru.nama, guru.username) }] : [];
+        });
+    }
+
+    function wajibTinjauNilai(kelas = selectedKelas, mapel = selectedMapel) {
+      return currentUser?.role === 'walas' && !bolehGabungNilai(kelas, mapel);
+    }
+
+    function bolehTinjauPengaturan(kelas = selectedKelas) {
+      return ['admin', 'walas'].includes(currentUser?.role) && bolehAksesKelasBinaan(kelas);
+    }
+
+    async function bagikanPengaturanMapel() {
+      if (sedangBagikanPengaturan || currentTab !== 'input-nilai' || lihatPengaturanPengampu ||
+          !bolehGabungNilai(selectedKelas, selectedMapel)) return;
+      if (!GAS_WEB_APP_URL || !currentUser.loginUsername) {
+        alert('Masuk ke e-Rapor yang terhubung ke Google Sheets untuk membagikan pengaturan.');
+        return;
+      }
+      const akun = currentUser;
+      const kelas = selectedKelas;
+      const mapel = selectedMapel;
+      const pengaturan = getPenilaianConfig(kelas, mapel);
+      const tp = pengaturan.inputLangsung ? [] : getTpListForScope(kelas, mapel).map(t => t.teks);
+      const { kkm, jumlahTp, jumlahFormatif, useBobot, pakaiSumatifAkhir, bobotFormatif,
+        bobotSumatifLm, bobotSumatifAkhir, inputLangsung } = pengaturan;
+      const data = { semester: akun.semester, kelas, mapel, guru: akun.loginUsername.trim().toLowerCase(), tp,
+        config: { kkm, jumlahTp, jumlahFormatif, useBobot, pakaiSumatifAkhir, bobotFormatif,
+          bobotSumatifLm, bobotSumatifAkhir, inputLangsung: !!inputLangsung } };
+      const json = JSON.stringify(data);
+      if (!pengaturanBersamaValid(data) || json.length > 45000) {
+        alert('Periksa jumlah dan isi TP sebelum membagikan pengaturan.');
+        return;
+      }
+      const kunci = kunciPengaturanBersama(data);
+      if (JSON.stringify(pengaturanBersama.get(kunci)) === json) {
+        alert('Pengaturan ini sudah dibagikan.');
+        return;
+      }
+      sedangBagikanPengaturan = true;
+      document.getElementById('bagikan-pengaturan-mapel')?.setAttribute('disabled', '');
+      try {
+        const hasil = await callGasPost({
+          action: 'addTP', id_tp: 'PENGATURAN-' + crypto.randomUUID(),
+          mapel: MAPEL_PENGATURAN_BERSAMA, deskripsi_tp: json
+        });
+        if (hasil?.status !== 'ok') throw new Error(hasil?.message || 'Server gagal menyimpan pengaturan.');
+        if (currentUser === akun) {
+          pengaturanBersama.set(kunci, data);
+          alert('Pengaturan sudah dibagikan. Wali kelas dapat memilih Lihat Pengaturan Guru atau membuka mapel ini di kelas binaannya.');
+        }
+      } catch (err) {
+        if (currentUser === akun) alert('Pengaturan belum dibagikan. ' + err.message);
+      } finally {
+        sedangBagikanPengaturan = false;
+        document.getElementById('bagikan-pengaturan-mapel')?.removeAttribute('disabled');
+      }
+    }
+
+    function ubahTinjauanPengampu(lihat) {
+      lihatPengaturanPengampu = lihat && bolehTinjauPengaturan();
+      pengampuDitinjau = '';
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    async function muatUlangTinjauanNilai() {
+      const akun = currentUser;
+      const berhasil = await syncFromGoogleSheets();
+      if (currentUser !== akun || currentTab !== 'input-nilai') return;
+      if (!berhasil) alert('Pengaturan dan nilai resmi belum dapat dimuat ulang.');
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    function nilaiResmiUntukTinjau(siswa, mapel) {
+      const sumber = nilaiResmiTinjauan.get(siswa);
+      const baris = sumber?.get(mapel);
+      if (baris || mapel !== MAPEL_PILIHAN_AKL) return baris;
+      const lama = MAPEL_LAMA_PILIHAN_AKL.map(m => sumber?.get(m)).filter(n => nilaiAkhirTerisi(n?.nilai_akhir));
+      if (lama.length) return {
+        nilai_akhir: Math.round(lama.reduce((jumlah, n) => jumlah + Number(n.nilai_akhir), 0) / lama.length),
+        deskripsi: lama.filter(n => n.deskripsi).map(n => `${n.mapel}: ${n.deskripsi}`).join(' ')
+      };
+    }
+
+    function renderTinjauanNilai(container, siswaList, kelasOptions, mapelOptions) {
+      const bolehLihat = bolehTinjauPengaturan();
+      const pengampu = bolehLihat ? pengaturanPengampuTerbit(selectedKelas, selectedMapel) : [];
+      const record = pengampu.find(p => p.guru === pengampuDitinjau) || pengampu[0];
+      const cfg = record?.config;
+      const tabel = bolehLihat ? siswaList.map((s, i) => {
+        const resmi = nilaiResmiUntukTinjau(s, selectedMapel);
+        return `<tr class="border-b"><td class="p-2">${i + 1}</td><td class="p-2">${teksHtml(s.nama)}</td>
+          <td class="p-2 font-semibold">${nilaiAkhirTerisi(resmi?.nilai_akhir) ? teksHtml(resmi.nilai_akhir) : '—'}</td>
+          <td class="p-2">${teksHtml(resmi?.deskripsi || '—')}</td></tr>`;
+      }).join('') : '';
+      container.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-white">
+          <div class="space-y-4 p-4">
+            <div class="flex flex-wrap items-end gap-3">
+              <label class="grid gap-1 text-xs font-semibold">Pilih Kelas
+                <select onchange="selectedKelas = this.value; navigate('input-nilai')" class="rounded border bg-white p-2 text-sm">${kelasOptions}</select>
+              </label>
+              <label class="grid gap-1 text-xs font-semibold">Mata Pelajaran
+                <select onchange="selectedMapel = this.value; navigate('input-nilai')" class="rounded border bg-white p-2 text-sm">${mapelOptions}</select>
+              </label>
+              ${bolehLihat ? '<button type="button" onclick="muatUlangTinjauanNilai()" class="rounded border px-3 py-2 text-xs font-semibold">Muat Ulang dari Sheets</button>' : ''}
+              ${!wajibTinjauNilai() ? '<button type="button" onclick="ubahTinjauanPengampu(false)" class="rounded bg-blue-700 px-3 py-2 text-xs font-semibold text-white">Kembali ke Input Nilai</button>' : ''}
+            </div>
+            ${!bolehLihat ? '<p class="text-sm">Pilih kelas binaan atau mapel yang Anda ampu.</p>' : `
+              <section class="rounded-lg border border-indigo-200 bg-indigo-50 p-3" aria-label="Pengaturan guru pengampu">
+                <h3 class="text-sm font-bold text-indigo-950">Pengaturan Guru Pengampu</h3>
+                ${record ? `
+                  ${pengampu.length > 1 ? `<label class="mt-2 block text-xs font-semibold">Pilih Guru
+                    <select onchange="pengampuDitinjau = this.value; navigate('input-nilai')" class="ml-1 rounded border bg-white p-1">
+                      ${pengampu.map(p => `<option value="${teksHtml(p.guru)}" ${p.guru === record.guru ? 'selected' : ''}>${teksHtml(p.nama)}</option>`).join('')}
+                    </select></label>` : `<p class="mt-1 text-xs">${teksHtml(record.nama)}</p>`}
+                  ${cfg.inputLangsung ? '<p class="mt-2 text-sm">Cara input: Nilai Akhir Langsung</p>' : `
+                    <p class="mt-2 text-sm">KKM ${cfg.kkm} · ${cfg.jumlahTp} TP · ${cfg.jumlahFormatif} kolom formatif</p>
+                    <p class="mt-1 text-sm">${cfg.useBobot
+                      ? `Formatif ${cfg.jumlahFormatif ? cfg.bobotFormatif : 0}% · Sumatif TP ${cfg.bobotSumatifLm}% · SAS ${cfg.pakaiSumatifAkhir ? cfg.bobotSumatifAkhir : 0}%`
+                      : `Rata-rata komponen · ${cfg.pakaiSumatifAkhir ? 'SAS digunakan' : 'Tanpa SAS'}`}</p>
+                    <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">${record.tp.map(t => `<li>${teksHtml(t)}</li>`).join('')}</ol>`}
+                ` : '<p class="mt-2 text-sm">Guru pengampu belum membagikan pengaturan untuk kelas, mapel, dan semester ini.</p>'}
+              </section>`}
+          </div>
+          ${bolehLihat ? `<div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-blue-950 text-white"><tr><th class="p-2">No</th><th class="p-2">Nama Siswa</th>
+                <th class="p-2">Nilai Akhir Resmi</th><th class="p-2">Capaian Kompetensi Tersimpan</th></tr></thead>
+              <tbody>${tabel}</tbody>
+            </table></div>` : ''}
+        </div>`;
+    }
+
     function renderInputNilai(container) {
       const daftarKelas = getDaftarKelas();
-      if (!daftarKelas.includes(selectedKelas) && daftarKelas.length > 0) selectedKelas = daftarKelas[0];
+      if (!daftarKelas.includes(selectedKelas) && daftarKelas.length > 0) {
+        selectedKelas = getKelasBinaan()[0] || daftarKelas[0];
+      }
       const siswaList = getFilteredSiswa();
       const sampleSiswa = siswaList[0] || {};
       const mapelTersedia = getMapelForContext(selectedKelas, sampleSiswa.jurusan);
@@ -2440,16 +2630,19 @@
         selectedMapel = mapelTersedia[0];
       }
       const mapelAktif = selectedMapel;
-      pulihkanPengaturanLama(selectedKelas, mapelAktif);
+      const kelasOptions = daftarKelas.map(k => `<option value="${teksHtml(k)}" ${k === selectedKelas ? 'selected' : ''}>${teksHtml(k)}</option>`).join('');
+      const mapelOptions = mapelTersedia.map(m => `<option value="${teksHtml(m)}" ${m === mapelAktif ? 'selected' : ''}>${teksHtml(namaTampilMapel(m))}</option>`).join('');
       if (daftarKelas.length && mapelAktif) {
         antrekanRuangKerja('pilihan', { kelas: selectedKelas, mapel: mapelAktif, tampilkanPengaturan: showKonfigPenilaian });
       }
+      if (wajibTinjauNilai() || (lihatPengaturanPengampu && bolehTinjauPengaturan())) {
+        renderTinjauanNilai(container, siswaList, kelasOptions, mapelOptions);
+        return;
+      }
+      pulihkanPengaturanLama(selectedKelas, mapelAktif);
       const batas = batasNilaiMapel(selectedKelas, mapelAktif, sampleSiswa.jurusan);
       const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       const tpAktif = cfg.inputLangsung ? [] : getTpListForScope(selectedKelas, mapelAktif);
-
-      const kelasOptions = daftarKelas.map(k => `<option value="${k}" ${k === selectedKelas ? 'selected' : ''}>${k}</option>`).join('');
-      const mapelOptions = mapelTersedia.map(m => `<option value="${m}" ${m === mapelAktif ? 'selected' : ''}>${teksHtml(namaTampilMapel(m))}</option>`).join('');
 
       const totalBobotAktif = (cfg.jumlahFormatif > 0 ? Number(cfg.bobotFormatif) : 0)
         + Number(cfg.bobotSumatifLm)
@@ -2650,6 +2843,10 @@
                 ${ruangKerja ? `<p class="text-xs text-slate-600" data-status-ruang-kerja role="status">${teksHtml(ruangKerja.pesan)}</p>` : ''}
               </div>
               <div class="flex flex-wrap gap-2">
+                ${bolehTinjauPengaturan() ? '<button type="button" onclick="ubahTinjauanPengampu(true)" class="rounded border bg-white px-3 py-2 text-xs font-semibold">Lihat Pengaturan Guru</button>' : ''}
+                ${bolehGabungNilai(selectedKelas, mapelAktif) ? `<button id="bagikan-pengaturan-mapel" type="button"
+                  onclick="bagikanPengaturanMapel()" ${sedangBagikanPengaturan ? 'disabled' : ''}
+                  class="rounded border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 disabled:opacity-60">Bagikan Pengaturan</button>` : ''}
                 ${cfg.inputLangsung ? '' : `
                 <button onclick="toggleKonfigPenilaian()" class="px-3.5 py-2 ${showKonfigPenilaian ? 'bg-indigo-700 text-white' : 'bg-indigo-50 text-indigo-800 border border-indigo-200'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
                   <i data-lucide="sliders" class="w-4 h-4"></i> Atur KKM, Bobot % &amp; Jumlah TP
@@ -2921,15 +3118,19 @@
     let pratinjauGabungNilai;
     let versiGabungNilai = 0;
 
-    function bolehGabungNilai(kelas, mapel) {
+    function akunMengampuMapel(akun, kelas, mapel) {
       const siswa = db.siswa.find(s => s.kelas === kelas);
-      if (!currentUser || !siswa || !getMapelForContext(kelas, siswa.jurusan).includes(mapel)) return false;
-      if (currentUser.role === 'admin') return true;
-      if (!['guru', 'walas'].includes(currentUser.role)) return false;
-      const akun = db.users.find(u => String(u.username).trim() === currentUser.loginUsername);
+      if (!akun || !siswa || !getMapelForContext(kelas, siswa.jurusan).includes(mapel)) return false;
+      if (akun.role === 'admin') return true;
+      if (!['guru', 'walas'].includes(akun.role)) return false;
       const { tingkat, prodi } = getStrukturKurikulumSmk(kelas, siswa.jurusan);
       const cocok = pencocokAmpuMapel(mapel, kelas, tingkat, normalisasiKelasBinaan(prodi));
-      return bacaAmpuProgres(currentUser.ampu || akun?.ampu).some(cocok);
+      return bacaAmpuProgres(akun.ampu).some(cocok);
+    }
+
+    function bolehGabungNilai(kelas, mapel) {
+      const cadangan = currentUser && db.users.find(u => String(u.username).trim() === currentUser.loginUsername);
+      return akunMengampuMapel(currentUser && { ...currentUser, ampu: currentUser.ampu || cadangan?.ampu }, kelas, mapel);
     }
 
     function konteksGabungMasihAktif(konteks) {
@@ -3281,7 +3482,7 @@
 
     let penyimpananNilaiBerlangsung = false;
     async function simpanNilaiKeServer() {
-      if (penyimpananNilaiBerlangsung) return;
+      if (penyimpananNilaiBerlangsung || wajibTinjauNilai() || lihatPengaturanPengampu) return;
       const mapelAktif = selectedMapel || SEMUA_MAPEL[0];
       const siswaList = getFilteredSiswa();
       const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
