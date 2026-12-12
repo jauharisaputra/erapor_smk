@@ -1131,6 +1131,181 @@
 
     loadSekolahTtdLocal();
 
+    // ==================== TTD KEPALA SEKOLAH BERSAMA (DATABASE) ====================
+    // TTD kepala sekolah yang diunggah admin disimpan ke tab TP (baris khusus, seperti pengaturan penilaian)
+    // sehingga semua wali kelas di perangkat mana pun memakai TTD yang sama saat mencetak rapor.
+    // Baris lama tidak diubah; baris terbaru dari akun admin yang berlaku. Isi kosong berarti TTD dihapus.
+    const MAPEL_TTD_BERSAMA = '__erapor_ttd_kepsek_v1__';
+    const KUNCI_TTD_KEPSEK_TERTUNDA = 'erapor_smk_ttd_kepsek_tertunda_v1';
+    const BATAS_TTD_DATABASE = 45000;
+    let ttdKepsekBersama = null;
+    let ttdKepsekDimuat = false;
+    let timerTtdKepsek = null;
+    let sedangKirimTtdKepsek = false;
+    let pesanTtdKepsek = '';
+
+    function gambarTtdValid(isi) {
+      return typeof isi === 'string' && (isi === '' ||
+        (isi.length <= BATAS_TTD_DATABASE && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(isi)));
+    }
+
+    function bacaTtdKepsekTertunda() {
+      try {
+        const data = JSON.parse(localStorage.getItem(KUNCI_TTD_KEPSEK_TERTUNDA) || 'null');
+        return data && data.jenis === 'kepsek' && gambarTtdValid(data.isi) ? data : null;
+      } catch (_) { return null; }
+    }
+
+    function tulisTtdKepsekTertunda(data) {
+      try {
+        if (data) localStorage.setItem(KUNCI_TTD_KEPSEK_TERTUNDA, JSON.stringify(data));
+        else localStorage.removeItem(KUNCI_TTD_KEPSEK_TERTUNDA);
+      } catch (_) {}
+    }
+
+    function ttdKepsekTertundaSaya() {
+      const data = bacaTtdKepsekTertunda();
+      const saya = String(currentUser?.loginUsername || currentUser?.username || '').trim().toLowerCase();
+      return data && currentUser?.role === 'admin' && data.oleh === saya ? data : null;
+    }
+
+    function muatTtdKepsekBersama(barisTp) {
+      let terbaru = null;
+      for (const row of barisTp) {
+        if (row.mapel !== MAPEL_TTD_BERSAMA) continue;
+        try {
+          const data = JSON.parse(row.deskripsi_tp);
+          if (!data || data.jenis !== 'kepsek' || !gambarTtdValid(data.isi)) continue;
+          const oleh = String(data.oleh || '').trim().toLowerCase();
+          const pengirim = (db.users || []).find(u => String(u.username || '').trim().toLowerCase() === oleh);
+          if (pengirim?.role !== 'admin') continue;
+          terbaru = { jenis: 'kepsek', isi: data.isi, oleh, waktu: String(data.waktu || '') };
+        } catch (_) {}
+      }
+      ttdKepsekBersama = terbaru;
+      ttdKepsekDimuat = true;
+      const tertunda = bacaTtdKepsekTertunda();
+      if (tertunda && terbaru && tertunda.isi === terbaru.isi) tulisTtdKepsekTertunda(null);
+      terapkanTtdKepsekBersama();
+    }
+
+    function terapkanTtdKepsekBersama() {
+      const sumber = ttdKepsekTertundaSaya() || ttdKepsekBersama;
+      if (!sumber) return;
+      if (db.sekolah.ttdKepsek === sumber.isi) return;
+      db.sekolah.ttdKepsek = sumber.isi;
+      saveSekolahTtdLocal();
+    }
+
+    function statusTtdKepsekBersama() {
+      if (pesanTtdKepsek) return pesanTtdKepsek;
+      if (ttdKepsekTertundaSaya()) return 'TTD kepala sekolah belum tersimpan ke database. Dicoba lagi otomatis.';
+      if (!ttdKepsekDimuat) return 'TTD kepala sekolah belum dimuat dari database.';
+      if (ttdKepsekBersama?.isi) {
+        return db.sekolah.ttdKepsek === ttdKepsekBersama.isi
+          ? 'TTD kepala sekolah tersimpan di database dan dipakai semua wali kelas.'
+          : 'TTD kepala sekolah di browser ini berbeda dengan database.';
+      }
+      return currentUser?.role === 'admin'
+        ? (db.sekolah.ttdKepsek ? 'TTD kepala sekolah baru ada di browser ini. Simpan ke database agar dipakai semua wali kelas.'
+          : 'Belum ada TTD kepala sekolah di database.')
+        : 'Admin belum menyimpan TTD kepala sekolah ke database.';
+    }
+
+    function tampilkanStatusTtdKepsek(pesan) {
+      pesanTtdKepsek = pesan || '';
+      document.querySelectorAll('[data-status-ttd-kepsek]').forEach(el => { el.textContent = statusTtdKepsekBersama(); });
+    }
+
+    function muatGambar(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Gambar TTD tidak dapat dibaca.'));
+        img.src = dataUrl;
+      });
+    }
+
+    // Satu sel Google Sheets menampung maksimal 50.000 karakter. Gambar diperkecil bertahap sampai muat.
+    async function siapkanTtdUntukDatabase(dataUrl) {
+      if (!dataUrl || dataUrl.length <= BATAS_TTD_DATABASE) return dataUrl;
+      const img = await muatGambar(dataUrl);
+      const w0 = img.naturalWidth || img.width;
+      const h0 = img.naturalHeight || img.height;
+      const percobaan = [];
+      for (const skala of [0.85, 0.7, 0.55]) percobaan.push({ skala, mime: 'image/png' });
+      for (const skala of [1, 0.8, 0.6, 0.45]) for (const q of [0.85, 0.7, 0.55]) percobaan.push({ skala, mime: 'image/jpeg', q });
+      for (const p of percobaan) {
+        const w = Math.max(1, Math.round(w0 * p.skala));
+        const h = Math.max(1, Math.round(h0 * p.skala));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) break;
+        if (p.mime === 'image/jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
+        ctx.drawImage(img, 0, 0, w, h);
+        const hasil = canvas.toDataURL(p.mime, p.q);
+        if (hasil && hasil !== 'data:,' && hasil.length <= BATAS_TTD_DATABASE) return hasil;
+      }
+      throw new Error('Gambar TTD terlalu rumit untuk disimpan ke database. Gunakan foto TTD yang dipotong rapat dengan latar putih polos.');
+    }
+
+    async function tetapkanTtdKepsekBersama(gambar) {
+      if (currentUser?.role !== 'admin') return;
+      const akun = currentUser;
+      let isi = gambar || '';
+      if (isi) {
+        try { isi = await siapkanTtdUntukDatabase(isi); }
+        catch (err) { alert(err.message); return; }
+      }
+      if (currentUser !== akun) return;
+      if (!gambarTtdValid(isi)) { alert('Format gambar TTD tidak didukung. Gunakan PNG atau JPG.'); return; }
+      const data = { jenis: 'kepsek', isi, oleh: String(akun.loginUsername || akun.username || '').trim().toLowerCase(), waktu: new Date().toISOString() };
+      tulisTtdKepsekTertunda(data);
+      db.sekolah.ttdKepsek = isi;
+      if (isi) db.sekolah.useDigitalSign = true;
+      saveSekolahTtdLocal();
+      pesanTtdKepsek = '';
+      if (currentTab === 'cetak-rapor') {
+        renderCetakRapor(document.getElementById('main-content'));
+        lucide.createIcons();
+      }
+      kirimTtdKepsekBersama();
+    }
+
+    async function kirimTtdKepsekBersama() {
+      clearTimeout(timerTtdKepsek);
+      const data = ttdKepsekTertundaSaya();
+      if (!data || !GAS_WEB_APP_URL || sedangKirimTtdKepsek) return;
+      if (ttdKepsekDimuat && ttdKepsekBersama && ttdKepsekBersama.isi === data.isi) {
+        tulisTtdKepsekTertunda(null);
+        tampilkanStatusTtdKepsek('');
+        return;
+      }
+      const akun = currentUser;
+      sedangKirimTtdKepsek = true;
+      tampilkanStatusTtdKepsek('Menyimpan TTD kepala sekolah ke database…');
+      try {
+        const hasil = await callGasPost({
+          action: 'addTP', id_tp: 'TTD-KEPSEK-' + crypto.randomUUID(),
+          mapel: MAPEL_TTD_BERSAMA, deskripsi_tp: JSON.stringify(data)
+        });
+        if (hasil?.status !== 'ok') throw new Error(hasil?.message || 'Server gagal menyimpan TTD.');
+        ttdKepsekBersama = data;
+        ttdKepsekDimuat = true;
+        const kini = bacaTtdKepsekTertunda();
+        if (kini && kini.waktu === data.waktu) tulisTtdKepsekTertunda(null);
+        tampilkanStatusTtdKepsek('');
+      } catch (err) {
+        console.warn('Simpan TTD kepala sekolah:', err);
+        tampilkanStatusTtdKepsek('TTD kepala sekolah belum terkirim ke database. Dicoba lagi otomatis.');
+        if (currentUser === akun) timerTtdKepsek = setTimeout(kirimTtdKepsekBersama, 30000);
+      } finally {
+        sedangKirimTtdKepsek = false;
+      }
+    }
+
     function namaTampilKepsek(nama) {
       const namaDisimpan = String(nama || "").trim().toLowerCase();
       return ["hosea cahya adinata", "hosea c. adinata", "kepala sekolah smk filadelfia"].includes(namaDisimpan)
@@ -1271,7 +1446,8 @@
     }
 
     function pasangTandaTanganRuangKerja(item) {
-      if (item.jenis === 'kepsek') db.sekolah.ttdKepsek = item.isi;
+      // TTD kepsek dari database bersama (tab TP) lebih diutamakan daripada cadangan ruang kerja.
+      if (item.jenis === 'kepsek' && !ttdKepsekBersama && !ttdKepsekTertundaSaya()) db.sekolah.ttdKepsek = item.isi;
       if (item.jenis === 'walas') db.sekolah.ttdWalasPerKelas[item.kelas] = item.isi;
     }
 
@@ -1410,6 +1586,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && ruangKerja) kirimRuangKerja(ruangKerja);
       if (document.hidden) kirimSemuaBagikanTertunda();
+      if (document.hidden && currentUser) kirimTtdKepsekBersama();
       if (!document.hidden && currentTab === 'cetak-rapor' && currentUser) muatTandaTanganRuangKerja();
     });
 
@@ -1607,7 +1784,9 @@
           if (Array.isArray(json.data.tpList)) {
             muatPengaturanBersama(json.data.tpList);
             muatAturPengampu(json.data.tpList);
-            const daftarTP = json.data.tpList.filter(t => t.mapel !== MAPEL_PENGATURAN_BERSAMA && t.mapel !== MAPEL_ATUR_PENGAMPU);
+            muatTtdKepsekBersama(json.data.tpList);
+            kirimTtdKepsekBersama();
+            const daftarTP = json.data.tpList.filter(t => t.mapel !== MAPEL_PENGATURAN_BERSAMA && t.mapel !== MAPEL_ATUR_PENGAMPU && t.mapel !== MAPEL_TTD_BERSAMA);
             if (daftarTP.length) db.tpList = daftarTP.map(t => ({
               id: String(t.id_tp),
               mapel: String(t.mapel || "Dasar-Dasar Kejuruan"),
@@ -6697,9 +6876,10 @@
                     ${bolehAturKepsek ? `
                       <input type="file" id="upload-ttd-kepsek" accept="image/*" onchange="handleUploadTtd(event, 'kepsek')" class="hidden">
                       <button type="button" onclick="openImagePicker('upload-ttd-kepsek')" class="cursor-pointer inline-block px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold">Unggah TTD Kepsek</button>
-                      ${ruangKerja?.token && hasKepsekTtd && nilaiRuangKerja('kepsek') === undefined ? `
-                        <button type="button" onclick="tetapkanTandaTangan('kepsek', db.sekolah.ttdKepsek)" class="block mx-auto mt-2 text-[11px] font-semibold text-blue-700 hover:underline">Bagikan TTD tersimpan ke semua kelas</button>` : ''}
+                      ${hasKepsekTtd && ttdKepsekDimuat && ttdKepsekBersama?.isi !== db.sekolah.ttdKepsek && !ttdKepsekTertundaSaya() ? `
+                        <button type="button" onclick="tetapkanTandaTangan('kepsek', db.sekolah.ttdKepsek)" class="block mx-auto mt-2 text-[11px] font-semibold text-blue-700 hover:underline">Simpan TTD ini ke database untuk semua kelas</button>` : ''}
                     ` : ''}
+                    <p class="mt-1 text-[10px] leading-snug text-slate-500" data-status-ttd-kepsek role="status">${teksHtml(statusTtdKepsekBersama())}</p>
                   </div>
                   <div class="border border-dashed border-slate-300 rounded-lg p-2 text-center bg-slate-50">
                     <div class="h-14 flex items-center justify-center mb-1">
@@ -6905,6 +7085,7 @@
 
     function tetapkanTandaTangan(jenis, gambar, kelas = selectedKelas) {
       if (jenis === 'kepsek' && currentUser?.role !== 'admin') return;
+      if (jenis === 'kepsek') return tetapkanTtdKepsekBersama(gambar);
       if (jenis === 'walas' && !bolehAksesKelasBinaan(kelas)) return;
       if (!['kepsek', 'walas'].includes(jenis)) return;
       const kunciKelas = jenis === 'walas' ? normalisasiKelasBinaan(kelas) : '';

@@ -19,3 +19,10 @@
 - Commit web sebelum fitur ini adalah `dc6d433`. Gunakan `git log --oneline -- index.html DEV_PROGRESS.md` untuk melihat commit penggabungan terbaru.
 - Pengujian penyimpanan dilakukan dengan server simulasi. Pengiriman nilai siswa di produksi memerlukan peninjauan dan tindakan **Simpan Nilai** oleh pengguna.
 - Apps Script lama mendukung pengiriman nilai resmi melalui alur yang ada. Draf lintas perangkat dan validasi draf di server mengikuti aktivasi Apps Script baru yang masih tertunda.
+
+## TTD Kepala Sekolah Bersama
+
+- TTD kepala sekolah yang diunggah atau digores admin di **Cetak Rapor → Tanda Tangan Digital** disimpan ke tab TP sebagai baris khusus (`__erapor_ttd_kepsek_v1__`) melalui aksi `addTP` yang sudah ada, sehingga tidak perlu deploy Apps Script baru.
+- Saat login atau **Muat Ulang Nilai**, semua akun memakai baris terbaru dari akun admin. Baris dari akun lain diabaikan. Hapus TTD menyimpan baris kosong.
+- Gambar diperkecil otomatis agar muat dalam satu sel (maks. 45.000 karakter). Bila server gagal, TTD menunggu di browser admin dan dikirim ulang otomatis.
+- Uji: `node tests/ttd-kepsek-bersama.mjs index.html`.
