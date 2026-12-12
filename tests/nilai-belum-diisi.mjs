@@ -151,6 +151,7 @@ db.nilai.push({ nis: '1342', mapel: 'Matematika', nilai_akhir: 85, tp_tercapai: 
 
   // Pilih pengampu manual untuk IPAS
   d.ev(`(() => { const sel = [...document.querySelectorAll('select[data-mapel]')].find(s => s.dataset.mapel === ${JSON.stringify(IPAS)}); sel.value = 'siswanto'; pilihPengampuPengingat(sel); })()`);
+  await sleep(150); // admin: pilihan disimpan ke database (menu Atur Guru Pengampu)
   const ipas = d.ev(`dataNilaiBelumDiisi(['X TKJ']).find(b => b.mapel === ${JSON.stringify(IPAS)}).pengampu?.nama`);
   check(/Siswanto/.test(ipas || ''), `Pengampu IPAS dapat dipilih dan tersimpan (${ipas})`);
   const pesanSiswanto = d.ev(`kelompokPengingat(dataNilaiBelumDiisi(['X TKJ'])).find(k => /Siswanto/.test(k.nama))?.baris.length`);
