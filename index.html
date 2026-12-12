@@ -1624,7 +1624,7 @@
                 jurusan: String(row.jurusan || "").trim()
               });
               const nilaiSiswa = nilaiRows.filter(n => String(n.nis).trim() === nisStr);
-              nilaiResmiTinjauan.set(s, new Map(nilaiSiswa.map(n => [n.mapel, n])));
+              if (adaDaftarNilai) nilaiResmiTinjauan.set(s, new Map(nilaiSiswa.map(n => [n.mapel, n])));
               nilaiSiswa.forEach(n => {
                 s.nilaiMapel[n.mapel] = {
                   nilai: Number(n.nilai_akhir) || 0,
@@ -2875,6 +2875,33 @@
       };
     }
 
+    // Cetak rapor dan leger memakai nilai akhir yang tersimpan di Google Sheets (hasil Simpan Nilai guru),
+    // bukan salinan atau cadangan draf di browser perangkat ini. Dengan begitu rapor sama di semua laptop
+    // dan sama dengan NA yang disimpan guru dari halaman pengisian nilai. Tanpa Google Sheets (mode lokal)
+    // nilai di browser tetap dipakai.
+    function nilaiRaporSiswa(siswa, mapel) {
+      const lokal = siswa.nilaiMapel?.[mapel];
+      if (!nilaiResmiTinjauan.has(siswa)) return lokal;
+      const resmi = nilaiResmiUntukTinjau(siswa, mapel);
+      if (!resmi) return undefined;
+      const daftar = teks => teks ? String(teks).split(',').map(x => x.trim()).filter(Boolean) : [];
+      return {
+        ...(lokal || {}),
+        nilai: Number(resmi.nilai_akhir) || 0,
+        deskripsi: String(resmi.deskripsi ?? lokal?.deskripsi ?? ''),
+        ...(resmi.tp_tercapai !== undefined ? { tercapai: daftar(resmi.tp_tercapai) } : {}),
+        ...(resmi.tp_bimbingan !== undefined ? { perluBimbingan: daftar(resmi.tp_bimbingan) } : {})
+      };
+    }
+
+    function catatNilaiResmiTersimpan(siswa, item) {
+      const sumber = nilaiResmiTinjauan.get(siswa);
+      if (!sumber) return;
+      const gabung = daftar => Array.isArray(daftar) ? daftar.join(',') : (daftar || '');
+      sumber.set(item.mapel, { ...(sumber.get(item.mapel) || {}), ...item,
+        tp_tercapai: gabung(item.tp_tercapai), tp_bimbingan: gabung(item.tp_bimbingan) });
+    }
+
     function renderTinjauanNilai(container, siswaList, kelasOptions, mapelOptions) {
       const bolehLihat = bolehTinjauPengaturan();
       const pengampu = bolehLihat ? pengaturanPengampuTerbit(selectedKelas, selectedMapel) : [];
@@ -3933,6 +3960,7 @@
             ? [[nis, mapelAktif, data, false]] : [];
         });
         simpanKomponenLokalBatch(tersimpan);
+        items.forEach((item, i) => catatNilaiResmiTersimpan(siap[i].s, item));
         jadwalkanBagikanOtomatis(selectedKelas, mapelAktif, 0);
         setSyncBadge('online', 'Nilai Tersimpan');
         alert((res.message || "Berhasil menyimpan nilai!") + catatan);
@@ -5218,7 +5246,7 @@
       const daftar = getMapelForContext(s.kelas, s.jurusan).filter(m => !MAPEL_TIDAK_DIHITUNG.includes(m));
       let total = 0, jml = 0;
       for (const mapel of daftar) {
-        const nilai = Number(s.nilaiMapel[mapel]?.nilai);
+        const nilai = Number(nilaiRaporSiswa(s, mapel)?.nilai);
         if (!nilaiAkhirTerisi(nilai)) continue;
         if (hanyaNilaiRapor && masalahBatasNilai(nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan))) continue;
         total += nilai;
@@ -5231,7 +5259,7 @@
       const siswa = db.siswa.filter(x => String(x.kelas || '').trim().toUpperCase() === String(kelas || '').trim().toUpperCase());
       siswa.forEach(x => ensureSiswaDefaults(x));
       const semua = getMapelForContext(kelas, siswa[0]?.jurusan);
-      const nilaiNum = (x, m) => { const n = Number((x.nilaiMapel[m] || {}).nilai); return Number.isFinite(n) && n > 0 ? n : null; };
+      const nilaiNum = (x, m) => { const n = Number((nilaiRaporSiswa(x, m) || {}).nilai); return Number.isFinite(n) && n > 0 ? n : null; };
       // hanya kolom mapel yang sudah ada nilainya di kelas ini
       const mapel = semua.filter(m => siswa.some(x => nilaiNum(x, m) !== null));
       const baris = siswa.map(x => {
@@ -5547,13 +5575,13 @@
           || isValidEnteredScore(data.sumatifAkhir);
       };
       const mapelTerisi = {
-        umum: struktur.umum.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
-        kejuruan: struktur.kejuruan.filter(m => isNilaiMapelTerisi(s.nilaiMapel[m])),
-        pilihan: [...struktur.pilihan, ...struktur.muatanLokal].filter(m => isNilaiMapelTerisi(s.nilaiMapel[m]))
+        umum: struktur.umum.filter(m => isNilaiMapelTerisi(nilaiRaporSiswa(s, m))),
+        kejuruan: struktur.kejuruan.filter(m => isNilaiMapelTerisi(nilaiRaporSiswa(s, m))),
+        pilihan: [...struktur.pilihan, ...struktur.muatanLokal].filter(m => isNilaiMapelTerisi(nilaiRaporSiswa(s, m)))
       };
       const ringkasanNilai = hitungRingkasNilai(s, { hanyaNilaiRapor: true });
       const renderRows = (list, startNo) => list.map((mapel, i) => {
-        const data = s.nilaiMapel[mapel];
+        const data = nilaiRaporSiswa(s, mapel);
         const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
         return `
           <tr>
@@ -5913,6 +5941,11 @@
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              ${GAS_WEB_APP_URL ? `
+                <button type="button" onclick="muatUlangNilaiCetak(this)" class="px-3.5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50">
+                  <i data-lucide="refresh-cw" class="w-4 h-4"></i> Muat Ulang Nilai
+                </button>
+              ` : ''}
               ${isK10 ? `
                 <button onclick="toggleBiodataK10Panel()" class="px-3.5 py-2.5 ${showBiodataK10Panel ? 'bg-indigo-700 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
                   <i data-lucide="id-card" class="w-4 h-4"></i> Sampul, Biodata &amp; Foto Siswa Kls 10
@@ -5933,6 +5966,8 @@
               </button>
             </div>
           </div>
+
+          ${GAS_WEB_APP_URL ? `<p class="mt-3 text-xs text-slate-600" data-sumber-nilai-rapor>Nilai akhir di rapor diambil dari nilai yang sudah disimpan guru ke Google Sheets${sinkronProgresTerakhir ? `, dimuat ${teksHtml(sinkronProgresTerakhir.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }))} WIB` : ''}. Jika guru baru saja menekan Simpan Nilai, tekan Muat Ulang Nilai sebelum mencetak.</p>` : ''}
 
           ${isK10 ? `
           <div class="mt-3 px-3 py-2 bg-indigo-50/80 border border-indigo-200 rounded-lg text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
@@ -6206,6 +6241,16 @@
         initSignPad('pad-walas');
       }
       if (siswaList.length > 0) updatePreviewRapor(siswaList[0].nis);
+    }
+
+    async function muatUlangNilaiCetak(tombol) {
+      if (!currentUser || currentTab !== 'cetak-rapor') return;
+      tombol.disabled = true;
+      const berhasil = await syncFromGoogleSheets();
+      tombol.disabled = false;
+      if (currentTab !== 'cetak-rapor' || !currentUser) return;
+      navigate('cetak-rapor');
+      if (!berhasil) alert('Nilai belum berhasil dimuat ulang dari Google Sheets.');
     }
 
     function onChangeSelectSiswaRapor(nis) {
