@@ -5299,10 +5299,11 @@
                   </tr>
                 </thead>
                 <tbody>
+                  ${(s.ekskul.filter(e => e.nama).length ? s.ekskul.filter(e => e.nama) : [{ nama: "-", ket: "-" }]).map(e => `
                   <tr>
-                    <td class="border border-black px-2 py-1 font-semibold">${s.ekskul.filter(e => e.nama).map(e => e.nama).join(", ")}</td>
-                    <td class="border border-black px-2 py-1">${s.ekskul.filter(e => e.nama).map(e => `${e.nama}: ${e.ket}`).join("; ")}</td>
-                  </tr>
+                    <td class="border border-black px-2 py-1 font-semibold">${e.nama}</td>
+                    <td class="border border-black px-2 py-1">${e.ket || "-"}</td>
+                  </tr>`).join("")}
                 </tbody>
               </table>
             </div>
