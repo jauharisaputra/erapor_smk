@@ -1346,6 +1346,7 @@
     window.addEventListener('online', () => { if (ruangKerja) jadwalkanRuangKerja(ruangKerja, 0); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && ruangKerja) kirimRuangKerja(ruangKerja);
+      if (document.hidden) kirimSemuaBagikanTertunda();
       if (!document.hidden && currentTab === 'cetak-rapor' && currentUser) muatTandaTanganRuangKerja();
     });
 
@@ -1824,7 +1825,10 @@
       currentUser = null;
       lihatPengaturanPengampu = false;
       pengampuDitinjau = '';
+      kirimSemuaBagikanTertunda();
       pengaturanBersama = new Map();
+      scopeTerselaras.clear();
+      statusBagikan.clear();
       sinkronProgresTerakhir = null;
       currentTab = 'dashboard';
       document.getElementById('main-content').replaceChildren();
@@ -2135,6 +2139,7 @@
     }
 
     function simpanPengaturanRuangKerja(kelas, mapel) {
+      jadwalkanBagikanOtomatis(kelas, mapel);
       if (!ruangKerja || !kelas || !mapel || kelas === 'ALL') return;
       const tp = tpTeksScope(getActiveTeacherKey(), mapel, kelas.trim().toUpperCase());
       const config = { ...getPenilaianConfig(kelas, mapel) };
@@ -2482,7 +2487,7 @@
         .filter(p => p.semester === currentUser?.semester && p.kelas === kelas && p.mapel === mapel)
         .flatMap(p => {
           const guru = db.users.find(u => String(u.username).trim().toLowerCase() === p.guru);
-          return akunMengampuMapel(guru, kelas, mapel) ? [{ ...p, nama: namaTampilGuru(guru.nama, guru.username) }] : [];
+          return akunMengampuMapel(guru, kelas, mapel, true) ? [{ ...p, nama: namaTampilGuru(guru.nama, guru.username) }] : [];
         });
     }
 
@@ -2494,31 +2499,226 @@
       return ['admin', 'walas'].includes(currentUser?.role) && bolehAksesKelasBinaan(kelas);
     }
 
-    async function bagikanPengaturanMapel() {
-      if (sedangBagikanPengaturan || currentTab !== 'input-nilai' || lihatPengaturanPengampu ||
-          !bolehGabungNilai(selectedKelas, selectedMapel)) return;
-      if (!GAS_WEB_APP_URL || !currentUser.loginUsername) {
-        alert('Masuk ke e-Rapor yang terhubung ke Google Sheets untuk membagikan pengaturan.');
+    // Pengaturan penilaian (KKM, bobot, jumlah formatif, TP) disimpan otomatis ke database (tab TP)
+    // setiap kali guru pengampu mengubahnya atau menekan Simpan Nilai, sehingga wali kelas dan perangkat
+    // lain melihat angka yang sama. Baris lama tidak diubah; baris terbaru per guru+kelas+mapel+semester berlaku.
+    const KUNCI_BAGIKAN_TERTUNDA = 'erapor_smk_pengaturan_bersama_tertunda_v1';
+    const KONFIG_BAWAAN = { kkm: 75, jumlahTp: 2, jumlahFormatif: 2, useBobot: false, pakaiSumatifAkhir: true,
+      bobotFormatif: 20, bobotSumatifLm: 50, bobotSumatifAkhir: 30, inputLangsung: false };
+    const timerBagikan = new Map();
+    const statusBagikan = new Map();
+    const scopeTerselaras = new Set();
+    let antreanKirimBagikan = Promise.resolve();
+
+    function normalKonfigBersama(cfg) {
+      return {
+        kkm: Number(cfg.kkm), jumlahTp: Number(cfg.jumlahTp), jumlahFormatif: Number(cfg.jumlahFormatif),
+        useBobot: !!cfg.useBobot, pakaiSumatifAkhir: !!cfg.pakaiSumatifAkhir,
+        bobotFormatif: Number(cfg.bobotFormatif), bobotSumatifLm: Number(cfg.bobotSumatifLm),
+        bobotSumatifAkhir: Number(cfg.bobotSumatifAkhir), inputLangsung: !!cfg.inputLangsung
+      };
+    }
+
+    function isiPengaturanSama(a, b) {
+      return !!a && !!b && JSON.stringify([a.tp, normalKonfigBersama(a.config)]) === JSON.stringify([b.tp, normalKonfigBersama(b.config)]);
+    }
+
+    function dataPengaturanMapel(akun, kelas, mapel) {
+      const pengaturan = getPenilaianConfig(kelas, mapel);
+      const tp = pengaturan.inputLangsung ? [] : getTpListForScope(kelas, mapel).map(t => t.teks);
+      return { semester: akun.semester, kelas, mapel, guru: akun.loginUsername.trim().toLowerCase(), tp,
+        config: normalKonfigBersama(pengaturan) };
+    }
+
+    function sayaMengampuNyata(kelas, mapel) {
+      if (!currentUser) return false;
+      const cadangan = db.users.find(u => String(u.username).trim() === currentUser.loginUsername);
+      return akunMengampuMapel({ ...currentUser, ampu: currentUser.ampu || cadangan?.ampu }, kelas, mapel, true);
+    }
+
+    function kunciPengaturanSaya(kelas, mapel) {
+      return kunciPengaturanBersama({ semester: currentUser.semester, kelas, mapel,
+        guru: currentUser.loginUsername.trim().toLowerCase() });
+    }
+
+    function bacaBagikanTertunda() {
+      try { return JSON.parse(localStorage.getItem(KUNCI_BAGIKAN_TERTUNDA) || '{}') || {}; } catch (_) { return {}; }
+    }
+
+    function tulisBagikanTertunda(kunci, isi) {
+      const semua = bacaBagikanTertunda();
+      if (isi) semua[kunci] = isi; else delete semua[kunci];
+      try { localStorage.setItem(KUNCI_BAGIKAN_TERTUNDA, JSON.stringify(semua)); } catch (_) {}
+    }
+
+    function bolehBagikanOtomatis(kelas, mapel) {
+      return !!(currentUser?.loginUsername && GAS_WEB_APP_URL && kelas && kelas !== 'ALL' && mapel &&
+        currentUser.semester && sayaMengampuNyata(kelas, mapel));
+    }
+
+    function tampilkanStatusBagikan(kunci, pesan) {
+      statusBagikan.set(kunci, pesan);
+      if (currentUser && currentTab === 'input-nilai' && kunciPengaturanSaya(selectedKelas, selectedMapel) === kunci) {
+        document.querySelectorAll('[data-status-pengaturan-bersama]').forEach(el => { el.textContent = pesan; });
+      }
+    }
+
+    function jadwalkanBagikanOtomatis(kelas, mapel, jeda = 2500) {
+      if (!bolehBagikanOtomatis(kelas, mapel)) return;
+      const kunci = kunciPengaturanSaya(kelas, mapel);
+      tulisBagikanTertunda(kunci, { kelas, mapel });
+      clearTimeout(timerBagikan.get(kunci));
+      timerBagikan.set(kunci, setTimeout(() => {
+        timerBagikan.delete(kunci);
+        antreanKirimBagikan = antreanKirimBagikan.then(() => kirimBagikanOtomatis(kunci, kelas, mapel));
+      }, jeda));
+    }
+
+    async function kirimBagikanOtomatis(kunci, kelas, mapel) {
+      const akun = currentUser;
+      if (!akun || !bolehBagikanOtomatis(kelas, mapel) || kunciPengaturanSaya(kelas, mapel) !== kunci) return;
+      const data = dataPengaturanMapel(akun, kelas, mapel);
+      const json = JSON.stringify(data);
+      if (!pengaturanBersamaValid(data) || json.length > 45000) {
+        tampilkanStatusBagikan(kunci, 'Pengaturan belum tersimpan ke database. Periksa jumlah dan isi TP.');
         return;
       }
+      if (isiPengaturanSama(pengaturanBersama.get(kunci), data)) {
+        tulisBagikanTertunda(kunci, null);
+        tampilkanStatusBagikan(kunci, 'Pengaturan KKM, bobot & TP tersimpan di database.');
+        return;
+      }
+      tampilkanStatusBagikan(kunci, 'Menyimpan pengaturan KKM, bobot & TP ke database…');
+      try {
+        const hasil = await callGasPost({
+          action: 'addTP', id_tp: 'PENGATURAN-' + crypto.randomUUID(),
+          mapel: MAPEL_PENGATURAN_BERSAMA, deskripsi_tp: json
+        });
+        if (hasil?.status !== 'ok') throw new Error(hasil?.message || 'Server gagal menyimpan pengaturan.');
+        if (currentUser !== akun) return;
+        pengaturanBersama.set(kunci, data);
+        if (isiPengaturanSama(dataPengaturanMapel(akun, kelas, mapel), data)) tulisBagikanTertunda(kunci, null);
+        tampilkanStatusBagikan(kunci, 'Pengaturan KKM, bobot & TP tersimpan di database.');
+      } catch (err) {
+        if (currentUser !== akun) return;
+        console.warn('Simpan pengaturan bersama:', err);
+        tampilkanStatusBagikan(kunci, 'Pengaturan belum terkirim ke database. Dicoba lagi otomatis.');
+        jadwalkanBagikanOtomatis(kelas, mapel, 30000);
+      }
+    }
+
+    function kirimSemuaBagikanTertunda() {
+      for (const [kunci, timer] of [...timerBagikan]) {
+        clearTimeout(timer);
+        timerBagikan.delete(kunci);
+        const [, kelas, mapel] = JSON.parse(kunci);
+        antreanKirimBagikan = antreanKirimBagikan.then(() => kirimBagikanOtomatis(kunci, kelas, mapel));
+      }
+    }
+
+    function pengaturanLokalMasihBawaan(kelas, mapel) {
+      const tKey = getActiveTeacherKey();
+      const cfg = normalKonfigBersama(getPenilaianConfig(kelas, mapel));
+      return JSON.stringify(cfg) === JSON.stringify(KONFIG_BAWAAN) &&
+        !tpTeksScope(tKey, mapel, String(kelas).trim().toUpperCase()).length;
+    }
+
+    function terapkanPengaturanBersama(kelas, mapel, record) {
+      const tKey = getActiveTeacherKey();
+      penilaianConfigMap[getScopeKey(kelas, mapel)] = { ...normalKonfigBersama(record.config) };
+      gantiTpScope(tKey, kelas, mapel, record.config.inputLangsung ? [] : record.tp);
+      savePenilaianConfigLocal();
+      saveTpScopeLocal();
+      simpanPengaturanRuangKerja(kelas, mapel);
+    }
+
+    // Sumber pengaturan dari database untuk akun ini: milik sendiri, atau (khusus admin yang tidak
+    // mengampu mapel ini) milik satu-satunya guru pengampu.
+    function sumberPengaturanDatabase(kelas, mapel) {
+      const milikSaya = pengaturanBersama.get(kunciPengaturanSaya(kelas, mapel));
+      if (milikSaya) return milikSaya;
+      if (currentUser.role !== 'admin' || sayaMengampuNyata(kelas, mapel)) return null;
+      const pengampu = pengaturanPengampuTerbit(kelas, mapel);
+      return pengampu.length === 1 ? pengampu[0] : null;
+    }
+
+    // Dipanggil saat guru membuka kelas+mapel di Input Nilai, sekali per sesi per kelas+mapel.
+    function selaraskanPengaturanSaatBuka(kelas, mapel) {
+      if (!currentUser?.loginUsername || !currentUser.semester || !kelas || kelas === 'ALL' || !mapel) return;
+      const kunci = kunciPengaturanSaya(kelas, mapel);
+      if (scopeTerselaras.has(kunci)) return;
+      scopeTerselaras.add(kunci);
+      if (bacaBagikanTertunda()[kunci]) {
+        jadwalkanBagikanOtomatis(kelas, mapel, 0);
+        return;
+      }
+      const sumber = sumberPengaturanDatabase(kelas, mapel);
+      if (sumber) {
+        // Perangkat baru (masih bawaan KKM 75) mengikuti database. Jika perangkat ini punya pengaturan
+        // sendiri yang berbeda, guru memilih lewat pemberitahuan di halaman.
+        if (!isiPengaturanSama(sumber, dataPengaturanMapel(currentUser, kelas, mapel)) && pengaturanLokalMasihBawaan(kelas, mapel)) {
+          terapkanPengaturanBersama(kelas, mapel, sumber);
+        }
+        return;
+      }
+      if (!pengaturanLokalMasihBawaan(kelas, mapel)) jadwalkanBagikanOtomatis(kelas, mapel, 0);
+    }
+
+    function pakaiPengaturanDatabase() {
+      const sumber = sumberPengaturanDatabase(selectedKelas, selectedMapel);
+      if (!sumber) return;
+      if (!confirm('Ganti KKM, bobot, dan TP di perangkat ini dengan pengaturan yang tersimpan di database?')) return;
+      terapkanPengaturanBersama(selectedKelas, selectedMapel, sumber);
+      renderInputNilai(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    function simpanPengaturanPerangkatIni() {
+      if (!bolehBagikanOtomatis(selectedKelas, selectedMapel)) return;
+      jadwalkanBagikanOtomatis(selectedKelas, selectedMapel, 0);
+    }
+
+    function htmlPengaturanBersama(kelas, mapel) {
+      if (!currentUser?.loginUsername || !currentUser.semester || !kelas || kelas === 'ALL' || !mapel) return '';
+      const kunci = kunciPengaturanSaya(kelas, mapel);
+      const sumber = sumberPengaturanDatabase(kelas, mapel);
+      const lokal = dataPengaturanMapel(currentUser, kelas, mapel);
+      const tertunda = !!bacaBagikanTertunda()[kunci];
+      if (sumber && !tertunda && !isiPengaturanSama(sumber, lokal)) {
+        const c = sumber.config;
+        const ringkas = c.inputLangsung ? 'Nilai Akhir Langsung' : `KKM ${c.kkm} · ${c.jumlahTp} TP · ${c.jumlahFormatif} formatif`;
+        const milikSendiri = sumber.guru === lokal.guru;
+        return `<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" role="status">
+          <p class="font-semibold">${milikSendiri ? 'Pengaturan di perangkat ini berbeda dengan yang tersimpan di database.' : `Pengaturan guru pengampu (${teksHtml(sumber.nama || sumber.guru)}) berbeda dengan perangkat ini.`}</p>
+          <p class="mt-1">Database: ${teksHtml(ringkas)}. Wali kelas melihat pengaturan dari database.</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" onclick="pakaiPengaturanDatabase()" class="rounded bg-amber-600 px-3 py-1.5 font-semibold text-white">Pakai dari Database</button>
+            ${milikSendiri && bolehBagikanOtomatis(kelas, mapel) ? '<button type="button" onclick="simpanPengaturanPerangkatIni()" class="rounded border border-amber-400 bg-white px-3 py-1.5 font-semibold">Simpan Pengaturan Perangkat Ini</button>' : ''}
+          </div>
+        </div>`;
+      }
+      if (!bolehBagikanOtomatis(kelas, mapel)) return '';
+      const pesan = statusBagikan.get(kunci) || (tertunda ? 'Menyimpan pengaturan KKM, bobot & TP ke database…'
+        : sumber ? 'Pengaturan KKM, bobot & TP tersimpan di database.' : 'Pengaturan akan tersimpan ke database saat diubah atau saat Simpan Nilai.');
+      return `<p class="text-xs text-slate-600" data-status-pengaturan-bersama role="status">${teksHtml(pesan)}</p>`;
+    }
+
+    async function bagikanPengaturanMapel() {
+      if (sedangBagikanPengaturan || currentTab !== 'input-nilai' || lihatPengaturanPengampu ||
+          !bolehBagikanOtomatis(selectedKelas, selectedMapel)) return;
       const akun = currentUser;
       const kelas = selectedKelas;
       const mapel = selectedMapel;
-      const pengaturan = getPenilaianConfig(kelas, mapel);
-      const tp = pengaturan.inputLangsung ? [] : getTpListForScope(kelas, mapel).map(t => t.teks);
-      const { kkm, jumlahTp, jumlahFormatif, useBobot, pakaiSumatifAkhir, bobotFormatif,
-        bobotSumatifLm, bobotSumatifAkhir, inputLangsung } = pengaturan;
-      const data = { semester: akun.semester, kelas, mapel, guru: akun.loginUsername.trim().toLowerCase(), tp,
-        config: { kkm, jumlahTp, jumlahFormatif, useBobot, pakaiSumatifAkhir, bobotFormatif,
-          bobotSumatifLm, bobotSumatifAkhir, inputLangsung: !!inputLangsung } };
+      const data = dataPengaturanMapel(akun, kelas, mapel);
       const json = JSON.stringify(data);
       if (!pengaturanBersamaValid(data) || json.length > 45000) {
         alert('Periksa jumlah dan isi TP sebelum membagikan pengaturan.');
         return;
       }
       const kunci = kunciPengaturanBersama(data);
-      if (JSON.stringify(pengaturanBersama.get(kunci)) === json) {
-        alert('Pengaturan ini sudah dibagikan.');
+      if (isiPengaturanSama(pengaturanBersama.get(kunci), data)) {
+        tulisBagikanTertunda(kunci, null);
+        alert('Pengaturan ini sudah tersimpan di database.');
         return;
       }
       sedangBagikanPengaturan = true;
@@ -2531,6 +2731,8 @@
         if (hasil?.status !== 'ok') throw new Error(hasil?.message || 'Server gagal menyimpan pengaturan.');
         if (currentUser === akun) {
           pengaturanBersama.set(kunci, data);
+          tulisBagikanTertunda(kunci, null);
+          tampilkanStatusBagikan(kunci, 'Pengaturan KKM, bobot & TP tersimpan di database.');
           alert('Pengaturan sudah dibagikan. Wali kelas dapat memilih Lihat Pengaturan Guru atau membuka mapel ini di kelas binaannya.');
         }
       } catch (err) {
@@ -2606,7 +2808,7 @@
                       ? `Formatif ${cfg.jumlahFormatif ? cfg.bobotFormatif : 0}% · Sumatif TP ${cfg.bobotSumatifLm}% · SAS ${cfg.pakaiSumatifAkhir ? cfg.bobotSumatifAkhir : 0}%`
                       : `Rata-rata komponen · ${cfg.pakaiSumatifAkhir ? 'SAS digunakan' : 'Tanpa SAS'}`}</p>
                     <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">${record.tp.map(t => `<li>${teksHtml(t)}</li>`).join('')}</ol>`}
-                ` : '<p class="mt-2 text-sm">Guru pengampu belum membagikan pengaturan untuk kelas, mapel, dan semester ini.</p>'}
+                ` : '<p class="mt-2 text-sm">Pengaturan guru pengampu belum tersimpan di database untuk kelas, mapel, dan semester ini. Pengaturan tersimpan otomatis setelah guru membuka mapel ini atau menekan Simpan Nilai di versi terbaru. Nilai akhir dan capaian di bawah tetap angka yang dikirim guru, dan rapor memakai angka tersebut.</p>'}
               </section>`}
           </div>
           ${bolehLihat ? `<div class="overflow-x-auto">
@@ -2640,6 +2842,7 @@
         return;
       }
       pulihkanPengaturanLama(selectedKelas, mapelAktif);
+      selaraskanPengaturanSaatBuka(selectedKelas, mapelAktif);
       const batas = batasNilaiMapel(selectedKelas, mapelAktif, sampleSiswa.jurusan);
       const cfg = getPenilaianConfig(selectedKelas, mapelAktif);
       const tpAktif = cfg.inputLangsung ? [] : getTpListForScope(selectedKelas, mapelAktif);
@@ -2841,10 +3044,11 @@
                   <span class="font-semibold text-blue-900">${currentUser ? currentUser.namaTampil : 'Guru'}</span>
                 </div>
                 ${ruangKerja ? `<p class="text-xs text-slate-600" data-status-ruang-kerja role="status">${teksHtml(ruangKerja.pesan)}</p>` : ''}
+                ${htmlPengaturanBersama(selectedKelas, mapelAktif)}
               </div>
               <div class="flex flex-wrap gap-2">
                 ${bolehTinjauPengaturan() ? '<button type="button" onclick="ubahTinjauanPengampu(true)" class="rounded border bg-white px-3 py-2 text-xs font-semibold">Lihat Pengaturan Guru</button>' : ''}
-                ${bolehGabungNilai(selectedKelas, mapelAktif) ? `<button id="bagikan-pengaturan-mapel" type="button"
+                ${bolehBagikanOtomatis(selectedKelas, mapelAktif) ? `<button id="bagikan-pengaturan-mapel" type="button"
                   onclick="bagikanPengaturanMapel()" ${sedangBagikanPengaturan ? 'disabled' : ''}
                   class="rounded border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-800 disabled:opacity-60">Bagikan Pengaturan</button>` : ''}
                 ${cfg.inputLangsung ? '' : `
@@ -3118,11 +3322,12 @@
     let pratinjauGabungNilai;
     let versiGabungNilai = 0;
 
-    function akunMengampuMapel(akun, kelas, mapel) {
+    // ampuSaja: admin juga harus benar-benar mengampu mapel ini (dipakai untuk pengaturan bersama).
+    function akunMengampuMapel(akun, kelas, mapel, ampuSaja = false) {
       const siswa = db.siswa.find(s => s.kelas === kelas);
       if (!akun || !siswa || !getMapelForContext(kelas, siswa.jurusan).includes(mapel)) return false;
-      if (akun.role === 'admin') return true;
-      if (!['guru', 'walas'].includes(akun.role)) return false;
+      if (akun.role === 'admin' && !ampuSaja) return true;
+      if (!['guru', 'walas', 'admin'].includes(akun.role)) return false;
       const { tingkat, prodi } = getStrukturKurikulumSmk(kelas, siswa.jurusan);
       const cocok = pencocokAmpuMapel(mapel, kelas, tingkat, normalisasiKelasBinaan(prodi));
       return bacaAmpuProgres(akun.ampu).some(cocok);
@@ -3579,6 +3784,7 @@
             ? [[nis, mapelAktif, data, false]] : [];
         });
         simpanKomponenLokalBatch(tersimpan);
+        jadwalkanBagikanOtomatis(selectedKelas, mapelAktif, 0);
         setSyncBadge('online', 'Nilai Tersimpan');
         alert((res.message || "Berhasil menyimpan nilai!") + catatan);
       } catch (err) {
