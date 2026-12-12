@@ -106,6 +106,11 @@
         break-inside: avoid;
         page-break-inside: avoid;
       }
+      /* Cetak massal tanpa halaman nilai: bagian B..tanda tangan sudah berada di awal lembar. */
+      .rapor-bagian-akhir.rapor-bagian-akhir-awal {
+        break-before: auto;
+        page-break-before: auto;
+      }
       @page { size: A4 portrait; margin: 1.5cm; }
     }
   </style>
@@ -5546,7 +5551,9 @@
       if (document.querySelector('#progres-print-area tbody tr')) window.print();
     }
 
-    function buildSingleRaporHtml(s, includeCoverBiodata = true) {
+    // halaman: null = semua halaman (seperti biasa). Objek { sampul, biodata, nilai, akhir } = hanya bagian yang dipilih.
+    // sampul & biodata hanya ada di kelas 10; nilai = identitas + A. Nilai Akademik; akhir = B PKL sampai tanda tangan.
+    function buildSingleRaporHtml(s, includeCoverBiodata = true, halaman = null) {
       if (!s || !bolehAksesKelasBinaan(s.kelas)) return '';
       ensureSiswaDefaults(s);
       const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
@@ -5613,8 +5620,9 @@
         `;
       };
 
-      const halamanNilaiHtml = `
-        <div class="rapor-sheet bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">
+      const bukaSheetNilai = `
+        <div class="rapor-sheet bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">`;
+      const bagianNilaiHtml = `
           <div class="text-center border-b-2 border-black pb-3 mb-5">
             <h2 class="text-base font-bold uppercase tracking-wide">LAPORAN HASIL BELAJAR (RAPOR)</h2>
             <h3 class="text-sm font-bold uppercase">${db.sekolah.nama}</h3>
@@ -5671,8 +5679,9 @@
               `).join('')}
             </tbody>
           </table>
-
-          <div class="rapor-bagian-akhir">
+      `;
+      const bagianAkhirHtml = (kelasTambahan = '') => `
+          <div class="rapor-bagian-akhir${kelasTambahan}">
           <p class="font-bold text-xs mb-1.5">B. PRAKTIK KERJA LAPANGAN (PKL)</p>
           <table class="w-full border-collapse border border-black text-xs mb-5">
             <thead>
@@ -5768,17 +5777,19 @@
             `;
           })()}
           </div>
-        </div>
       `;
 
-      if (includeCoverBiodata && isKelasSepuluh(s.kelas)) {
-        return `
-          ${buildSampulKelas10Html(s)}
-          ${buildBiodataKelas10Html(s)}
-          ${halamanNilaiHtml}
-        `;
+      const pilih = halaman || { sampul: true, biodata: true, nilai: true, akhir: true };
+      const denganSampulBiodata = includeCoverBiodata && isKelasSepuluh(s.kelas);
+      const bagian = [];
+      if (denganSampulBiodata && pilih.sampul) bagian.push(buildSampulKelas10Html(s));
+      if (denganSampulBiodata && pilih.biodata) bagian.push(buildBiodataKelas10Html(s));
+      if (pilih.nilai || pilih.akhir) {
+        // Tanpa bagian nilai, halaman B..tanda tangan langsung menjadi awal lembar sehingga tidak perlu pindah halaman lagi.
+        bagian.push(`${bukaSheetNilai}${pilih.nilai ? bagianNilaiHtml : ''}${pilih.akhir ? bagianAkhirHtml(pilih.nilai ? '' : ' rapor-bagian-akhir-awal') : ''}
+        </div>`);
       }
-      return halamanNilaiHtml;
+      return bagian.join('');
     }
 
     let showTtdPanel = false;
@@ -5787,14 +5798,14 @@
 
     function toggleTtdPanel() {
       showTtdPanel = !showTtdPanel;
-      if (showTtdPanel) showBiodataK10Panel = false;
+      if (showTtdPanel) { showBiodataK10Panel = false; showCetakMassalPanel = false; }
       renderCetakRapor(document.getElementById('main-content'));
       lucide.createIcons();
     }
 
     function toggleBiodataK10Panel() {
       showBiodataK10Panel = !showBiodataK10Panel;
-      if (showBiodataK10Panel) showTtdPanel = false;
+      if (showBiodataK10Panel) { showTtdPanel = false; showCetakMassalPanel = false; }
       renderCetakRapor(document.getElementById('main-content'));
       lucide.createIcons();
     }
@@ -5969,6 +5980,9 @@
               <button onclick="cetakRaporSatuan()" class="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow">
                 <i data-lucide="printer" class="w-4 h-4"></i> Cetak Siswa Ini
               </button>
+              <button onclick="toggleCetakMassalPanel()" class="px-3.5 py-2.5 ${showCetakMassalPanel ? 'bg-blue-900 text-white' : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-300'} rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="files" class="w-4 h-4"></i> Cetak Massal (Pilih Siswa &amp; Halaman)
+              </button>
               <button onclick="cetakRaporSekelas()" class="px-4 py-2.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow">
                 <i data-lucide="layers" class="w-4 h-4"></i> Cetak Semua Kelas ${selectedKelas || ''} (${siswaList.length} Siswa)
               </button>
@@ -6106,6 +6120,8 @@
             </div>
           </div>
           ` : ''}
+
+          ${showCetakMassalPanel ? htmlPanelCetakMassal(siswaList) : ''}
 
           ${showTtdPanel ? `
           <div class="mt-4 pt-4 border-t border-slate-200 bg-slate-50/70 rounded-xl p-4 space-y-4">
@@ -6463,7 +6479,150 @@
       tetapkanTandaTangan(target, canvas.toDataURL('image/png'));
     }
 
-    function isiPratinjauRapor(siswaList, tampilkanLabelPaket = false) {
+    // ==================== CETAK MASSAL (PILIH SISWA & HALAMAN) ====================
+    const BAGIAN_CETAK_RAPOR = [
+      { key: 'sampul', label: 'Sampul', ket: 'Halaman sampul berlogo', khususK10: true },
+      { key: 'biodata', label: 'Identitas Peserta Didik', ket: 'Biodata dan pas foto', khususK10: true },
+      { key: 'nilai', label: 'A. Nilai Akademik', ket: 'Identitas singkat, tabel nilai, total dan rata-rata' },
+      { key: 'akhir', label: 'B sampai Tanda Tangan', ket: 'PKL, ekstrakurikuler, ketidakhadiran, catatan wali kelas, tanda tangan' }
+    ];
+    let showCetakMassalPanel = false;
+    const cetakMassal = { kelas: null, nis: new Set(), halaman: { sampul: true, biodata: true, nilai: true, akhir: true } };
+
+    function siapkanCetakMassal(siswaList) {
+      if (cetakMassal.kelas !== selectedKelas) {
+        cetakMassal.kelas = selectedKelas;
+        cetakMassal.nis = new Set(siswaList.map(s => String(s.nis)));
+      } else {
+        // Buang NIS yang sudah tidak ada di kelas ini (misalnya setelah Muat Ulang).
+        const ada = new Set(siswaList.map(s => String(s.nis)));
+        cetakMassal.nis = new Set([...cetakMassal.nis].filter(n => ada.has(n)));
+      }
+    }
+
+    function bagianCetakBerlaku(kelas) {
+      const k10 = isKelasSepuluh(kelas);
+      return BAGIAN_CETAK_RAPOR.filter(b => !b.khususK10 || k10);
+    }
+
+    function labelBagianTerpilih(kelas, halaman) {
+      return bagianCetakBerlaku(kelas).filter(b => !halaman || halaman[b.key]).map(b => b.label).join(' + ');
+    }
+
+    function htmlPanelCetakMassal(siswaList) {
+      siapkanCetakMassal(siswaList);
+      const bagianList = bagianCetakBerlaku(selectedKelas);
+      const bagianHtml = bagianList.map(b => `
+        <label class="flex items-start gap-2 px-3 py-2 bg-white border border-slate-200 rounded-lg cursor-pointer hover:border-blue-300">
+          <input type="checkbox" class="mt-0.5" data-cm-halaman="${b.key}" ${cetakMassal.halaman[b.key] ? 'checked' : ''} onchange="cmUbahHalaman('${b.key}', this.checked)">
+          <span><span class="block text-xs font-semibold text-slate-800">${b.label}</span><span class="block text-[11px] text-slate-500">${b.ket}</span></span>
+        </label>`).join('');
+      const siswaHtml = siswaList.map((s, i) => `
+        <label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-blue-50 cursor-pointer text-xs">
+          <input type="checkbox" data-cm-nis="${teksHtml(String(s.nis))}" ${cetakMassal.nis.has(String(s.nis)) ? 'checked' : ''} onchange="cmUbahSiswa(this.dataset.cmNis, this.checked)">
+          <span class="text-slate-400 w-6 text-right">${i + 1}.</span>
+          <span class="text-slate-800">${teksHtml(String(s.nis))} - ${teksHtml(s.nama || '')}</span>
+        </label>`).join('');
+      return `
+        <div id="cetak-massal-panel" class="mt-4 pt-4 border-t border-slate-200 bg-blue-50/50 rounded-xl p-4 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-sm text-slate-800 flex items-center gap-1.5"><i data-lucide="files" class="w-4 h-4"></i> Cetak Massal Kelas ${teksHtml(selectedKelas || '')}</h4>
+              <p class="text-xs text-slate-600 mt-0.5">Centang siswa dan halaman yang ingin dicetak. Setiap siswa mulai di halaman baru, dan nama siswa tetap tercetak di bagian bawah setiap halaman.</p>
+            </div>
+            <button type="button" onclick="toggleCetakMassalPanel()" class="text-xs font-semibold text-slate-600 underline">Tutup</button>
+          </div>
+          <div>
+            <p class="text-[11px] font-bold uppercase text-slate-500 mb-1.5">Halaman yang dicetak</p>
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">${bagianHtml}</div>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <p class="text-[11px] font-bold uppercase text-slate-500">Peserta didik</p>
+              <div class="flex gap-2">
+                <button type="button" onclick="cmPilihSemuaSiswa(true)" class="px-2.5 py-1 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-700 hover:bg-slate-50">Pilih Semua</button>
+                <button type="button" onclick="cmPilihSemuaSiswa(false)" class="px-2.5 py-1 bg-white border border-slate-300 rounded text-xs font-semibold text-slate-700 hover:bg-slate-50">Kosongkan</button>
+              </div>
+            </div>
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-3 max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-lg p-2">${siswaHtml || '<p class="text-xs text-slate-500 p-2">Belum ada siswa di kelas ini.</p>'}</div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p id="cm-ringkasan" class="text-xs text-slate-700">${teksRingkasanCetakMassal()}</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="cetakRaporMassal(false)" class="px-3.5 py-2 bg-white border border-blue-300 text-blue-800 rounded-lg text-xs font-semibold hover:bg-blue-50">Pratinjau Terpilih</button>
+              <button type="button" id="cm-tombol-cetak" ${(!cetakMassal.nis.size || !halamanCetakMassalTerpilih()) ? 'disabled' : ''} onclick="cetakRaporMassal(true)" class="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow disabled:opacity-50">
+                <i data-lucide="printer" class="w-4 h-4"></i> Cetak Terpilih
+              </button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function halamanCetakMassalTerpilih() {
+      return bagianCetakBerlaku(selectedKelas).some(b => cetakMassal.halaman[b.key]);
+    }
+
+    function teksRingkasanCetakMassal() {
+      const jml = cetakMassal.nis.size;
+      const bagian = labelBagianTerpilih(selectedKelas, cetakMassal.halaman);
+      if (!jml) return 'Belum ada siswa yang dicentang.';
+      if (!halamanCetakMassalTerpilih()) return 'Belum ada halaman yang dicentang.';
+      return `<b>${jml} siswa</b> akan dicetak: ${teksHtml(bagian)}.`;
+    }
+
+    function cmPerbaruiRingkasan() {
+      const el = document.getElementById('cm-ringkasan');
+      if (el) el.innerHTML = teksRingkasanCetakMassal();
+      const tombol = document.getElementById('cm-tombol-cetak');
+      if (tombol) tombol.disabled = !cetakMassal.nis.size || !halamanCetakMassalTerpilih();
+    }
+
+    function cmUbahSiswa(nis, dicentang) {
+      if (dicentang) cetakMassal.nis.add(String(nis)); else cetakMassal.nis.delete(String(nis));
+      cmPerbaruiRingkasan();
+    }
+
+    function cmPilihSemuaSiswa(semua) {
+      cetakMassal.nis = semua ? new Set(getFilteredSiswa().map(s => String(s.nis))) : new Set();
+      document.querySelectorAll('[data-cm-nis]').forEach(cb => { cb.checked = semua; });
+      cmPerbaruiRingkasan();
+    }
+
+    function cmUbahHalaman(key, dicentang) {
+      cetakMassal.halaman[key] = !!dicentang;
+      cmPerbaruiRingkasan();
+    }
+
+    function toggleCetakMassalPanel() {
+      showCetakMassalPanel = !showCetakMassalPanel;
+      if (showCetakMassalPanel) { showTtdPanel = false; showBiodataK10Panel = false; }
+      renderCetakRapor(document.getElementById('main-content'));
+      lucide.createIcons();
+    }
+
+    function cetakRaporMassal(langsungCetak = true) {
+      if (!bolehAksesKelasBinaan(selectedKelas)) { alert('Akses kelas ditolak.'); return; }
+      const siswaList = getFilteredSiswa().filter(s => cetakMassal.nis.has(String(s.nis)));
+      if (!siswaList.length) { alert('Centang minimal satu siswa untuk dicetak.'); return; }
+      if (!halamanCetakMassalTerpilih()) { alert('Centang minimal satu halaman untuk dicetak.'); return; }
+      const halaman = { ...cetakMassal.halaman };
+      isiPratinjauRapor(siswaList, true, halaman);
+
+      const banner = document.getElementById('print-status-banner');
+      const statusText = document.getElementById('print-status-text');
+      if (banner && statusText) {
+        statusText.innerHTML = `Cetak massal <b>${siswaList.length} siswa</b> kelas <b>${teksHtml(selectedKelas)}</b>: ${teksHtml(labelBagianTerpilih(selectedKelas, halaman))}. Setiap siswa mulai di halaman baru.`;
+        banner.classList.remove('hidden');
+      }
+      if (!langsungCetak) {
+        const area = document.getElementById('print-area');
+        if (area && area.scrollIntoView) area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      setTimeout(() => { window.print(); }, 150);
+    }
+
+    function isiPratinjauRapor(siswaList, tampilkanLabelPaket = false, halaman = null) {
       const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
       // Halaman bernama mengulang identitas siswa yang sama jika isi rapor melimpah ke halaman berikutnya.
       document.getElementById('aturan-halaman-rapor').textContent = siswaList.map((s, idx) => {
@@ -6488,10 +6647,10 @@
         <div class="rapor-paket rapor-paket-${idx} space-y-8">
           ${tampilkanLabelPaket ? `
           <div class="no-print max-w-4xl mx-auto mb-1 text-[11px] font-semibold text-slate-500 flex justify-between">
-            <span>Paket Rapor #${idx + 1} dari ${siswaList.length} — ${s.nama} (${s.nis})${isKelasSepuluh(s.kelas) ? ' [Sampul + Biodata + Nilai]' : ''}</span>
+            <span>Paket Rapor #${idx + 1} dari ${siswaList.length} — ${s.nama} (${s.nis})${halaman ? ` [${teksHtml(labelBagianTerpilih(s.kelas, halaman))}]` : (isKelasSepuluh(s.kelas) ? ' [Sampul + Biodata + Nilai]' : '')}</span>
             <span>Kelas ${s.kelas}</span>
           </div>` : ''}
-          ${buildSingleRaporHtml(s, true)}
+          ${buildSingleRaporHtml(s, true, halaman)}
         </div>
       `).join('');
     }
