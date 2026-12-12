@@ -6626,7 +6626,7 @@
       const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
       // Halaman bernama mengulang identitas siswa yang sama jika isi rapor melimpah ke halaman berikutnya.
       document.getElementById('aturan-halaman-rapor').textContent = siswaList.map((s, idx) => {
-        const identitas = `${s.nama} | Kelas ${s.kelas} | Semester ${semester} | TP ${tahunPelajaran}`.replace(/\s+/g, ' ');
+        const identitas = `${s.nama} | Kelas ${namaKelasCetak(s.kelas)} | Semester ${semester} | TP ${tahunPelajaran}`.replace(/\s+/g, ' ');
         return `
           .rapor-paket-${idx} { page: rapor-siswa-${idx}; }
           @page rapor-siswa-${idx} {
