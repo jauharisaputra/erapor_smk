@@ -5122,6 +5122,14 @@
     loadBiodataLocal();
     applyBiodata8335TKJ10();
 
+    // Nama kelas di cetak rapor: XI OTKP dan XII OTKP tercetak sebagai XI MPLB dan XII MPLB.
+    // Data di Sheets (Siswa, Walas, Users) tetap memakai nama lama agar akses wali kelas tidak berubah.
+    function namaKelasCetak(kelas) {
+      const teks = String(kelas || '').trim().replace(/\s+/g, ' ');
+      const cocok = teks.match(/^(XII|XI)\s+OTKP$/i);
+      return cocok ? `${cocok[1].toUpperCase()} MPLB` : teks;
+    }
+
     function isKelasSepuluh(kelas) {
       const k = String(kelas || "").trim().toUpperCase();
       return k.startsWith("X ") || k === "X" || k.startsWith("10") || k.includes("KELAS 10") || k.includes("KELAS X");
@@ -5615,7 +5623,7 @@
           <table class="w-full text-xs mb-5">
             <tr>
               <td class="w-36 py-0.5">Nama Peserta Didik</td><td class="w-4">:</td><td class="font-bold uppercase">${s.nama}</td>
-              <td class="w-36 py-0.5">Kelas</td><td class="w-4">:</td><td>${s.kelas}</td>
+              <td class="w-36 py-0.5">Kelas</td><td class="w-4">:</td><td>${teksHtml(namaKelasCetak(s.kelas))}</td>
             </tr>
             <tr>
               <td class="py-0.5">NIS / NISN</td><td>:</td><td>${s.nis} / ${s.nisn}</td>
