@@ -88,4 +88,26 @@ for (const [u, nis, harap] of [['walas11', '1285', 'XI MPLB'], ['walas12', '1235
   check(/OTKP/.test(kelasDipilih), `Pilihan kelas di layar tetap memakai data: ${kelasDipilih}`);
   d.close();
 }
+{
+  // Kaki halaman (nama | kelas | semester | TP) di cetak satuan dan cetak massal juga menulis MPLB.
+  const d = await device('WALAS XI', win => { win.print = () => {}; });
+  await login(d, 'walas11');
+  d.ev(`navigate('cetak-rapor')`);
+  d.ev(`cetakRaporSatuan()`);
+  const kakiSatuan = d.win.document.getElementById('aturan-halaman-rapor').textContent;
+  check(/Kelas XI MPLB/.test(kakiSatuan) && !/OTKP/.test(kakiSatuan), 'Kaki halaman Cetak Siswa Ini: Kelas XI MPLB');
+  d.ev(`cetakMassal.kelas = selectedKelas; cetakMassal.nis = new Set(['1285']); cetakRaporMassal(true)`);
+  await sleep(300);
+  const kakiMassal = d.win.document.getElementById('aturan-halaman-rapor').textContent;
+  check(/Kelas XI MPLB/.test(kakiMassal) && !/OTKP/.test(kakiMassal), 'Kaki halaman Cetak Massal: Kelas XI MPLB');
+  check(d.ev(`db.siswa.find(s => s.nis === '1285').kelas`) === 'XI OTKP', 'Data kelas siswa tetap XI OTKP');
+  d.close();
+}
+{
+  const d = await device('ADMIN AKL', win => { win.print = () => {}; });
+  await login(d, 'jauhari.saputra');
+  d.ev(`selectedKelas = 'XI AKL'; navigate('cetak-rapor'); cetakRaporSatuan()`);
+  check(/Kelas XI AKL/.test(d.win.document.getElementById('aturan-halaman-rapor').textContent), 'Kaki halaman kelas lain tidak berubah (XI AKL)');
+  d.close();
+}
 process.exit(ok ? 0 : 1);
