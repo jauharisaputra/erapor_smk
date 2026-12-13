@@ -5928,7 +5928,7 @@
     function buildSampulKelas10Html(s) {
       const logoSrc = db.sekolah.logoSekolah || "";
       return `
-        <div class="rapor-sheet rapor-sampul bg-white p-10 md:p-14 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black flex flex-col justify-between min-h-[1040px]" style="font-family: 'Times New Roman', serif;">
+        <div class="rapor-sheet rapor-sampul rapor-tanpa-footer bg-white p-10 md:p-14 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black flex flex-col justify-between min-h-[1040px]" style="font-family: 'Times New Roman', serif;">
           <div class="text-center pt-4">
             <h1 class="text-xl font-bold uppercase tracking-wider leading-snug">LAPORAN HASIL BELAJAR</h1>
             <h2 class="text-lg font-bold uppercase tracking-wide mt-1">SEKOLAH MENENGAH KEJURUAN (SMK)</h2>
@@ -6000,7 +6000,7 @@
         : `<div style="width:113px;height:151px;border:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10pt;padding:6px;position:relative;z-index:1;">Pas Foto<br>3 x 4</div>`;
 
       return `
-        <div class="rapor-sheet bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">
+        <div class="rapor-sheet rapor-tanpa-footer bg-white p-8 md:p-12 rounded-xl shadow-md max-w-4xl mx-auto border border-slate-200 text-black" style="font-family: 'Times New Roman', serif;">
           <div class="text-center mb-5">
             <h2 class="text-base font-bold uppercase tracking-wide">IDENTITAS PESERTA DIDIK</h2>
           </div>
@@ -7848,7 +7848,19 @@
     function isiPratinjauRapor(siswaList, tampilkanLabelPaket = false, halaman = null) {
       const [tahunPelajaran, semester] = labelSemesterAktif().trim().split(/\s+/);
       // Halaman bernama mengulang identitas siswa yang sama jika isi rapor melimpah ke halaman berikutnya.
-      document.getElementById('aturan-halaman-rapor').textContent = siswaList.map((s, idx) => {
+      // Sampul dan identitas (biodata) dipakai sampai siswa lulus, jadi tidak diberi footer nama/kelas/semester/TP.
+      const aturanTanpaFooter = `
+          .rapor-paket .rapor-tanpa-footer { page: rapor-tanpa-footer; }
+          @page rapor-tanpa-footer {
+            @top-left { content: ""; }
+            @top-center { content: ""; }
+            @top-right { content: ""; }
+            @bottom-left { content: ""; }
+            @bottom-center { content: ""; }
+            @bottom-right { content: ""; }
+          }
+        `;
+      document.getElementById('aturan-halaman-rapor').textContent = aturanTanpaFooter + siswaList.map((s, idx) => {
         const identitas = `${s.nama} | Kelas ${namaKelasCetak(s.kelas)} | Semester ${semester} | TP ${tahunPelajaran}`.replace(/\s+/g, ' ');
         return `
           .rapor-paket-${idx} { page: rapor-siswa-${idx}; }
