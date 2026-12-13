@@ -786,6 +786,30 @@
       ]
     };
 
+    // Mapel yang tidak diajarkan di kelas tertentu (keputusan admin 13 Des 2026).
+    // Hanya disembunyikan dari aplikasi (input nilai, progres, pengingat, atur pengampu, leger, cetak rapor);
+    // nilai lama di Sheets tidak dihapus. Kelas lain tetap memakai struktur bawaan.
+    const MAPEL_TIDAK_DIAJARKAN_PER_KELAS = {
+      "XI TKJ": [
+        "Sejarah",
+        "Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)",
+        "Koding dan Kecerdasan Artifisial",
+        "Spreadsheet / Pengolah Angka"
+      ]
+    };
+
+    function mapelDiajarkanDiKelas(kelas, mapel) {
+      const kunci = String(kelas || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      return !(MAPEL_TIDAK_DIAJARKAN_PER_KELAS[kunci] || []).includes(mapel);
+    }
+
+    function saringMapelTidakDiajarkan(struktur, kelas) {
+      for (const kelompok of ['umum', 'kejuruan', 'pilihan', 'muatanLokal']) {
+        struktur[kelompok] = struktur[kelompok].filter(mapel => mapelDiajarkanDiKelas(kelas, mapel));
+      }
+      return struktur;
+    }
+
     function detectProdiCode(kelasOrJurusan = "") {
       const text = String(kelasOrJurusan).toUpperCase();
       if (text.includes("AKL") || text.includes("AKUNTANSI")) return "AKL";
@@ -914,7 +938,7 @@
         pilihan = MAPEL_PILIHAN_BY_PRODI[prodi] || ["Mata Pelajaran Pilihan"];
       }
 
-      return { tingkat, prodi, umum, kejuruan, pilihan, muatanLokal };
+      return saringMapelTidakDiajarkan({ tingkat, prodi, umum, kejuruan, pilihan, muatanLokal }, kelas);
     }
 
     function getStrukturKurikulumSmk(kelas = "", jurusan = "") {
@@ -928,7 +952,8 @@
         }).concat(pengaturan.filter(m => !m.nonaktif && m.kelompok === kelompok && !bawaan.includes(m.kunci))
           .map(m => m.kunci));
       }
-      return struktur;
+      // Pengaturan mapel lokal (Kelola Mapel) tidak boleh memunculkan lagi mapel yang tidak diajarkan.
+      return saringMapelTidakDiajarkan(struktur, kelas);
     }
 
     function getMapelKejuruanFor(kelasOrJurusan = "") {

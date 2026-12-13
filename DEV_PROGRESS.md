@@ -26,3 +26,9 @@
 - Saat login atau **Muat Ulang Nilai**, semua akun memakai baris terbaru dari akun admin. Baris dari akun lain diabaikan. Hapus TTD menyimpan baris kosong.
 - Gambar diperkecil otomatis agar muat dalam satu sel (maks. 45.000 karakter). Bila server gagal, TTD menunggu di browser admin dan dikirim ulang otomatis.
 - Uji: `node tests/ttd-kepsek-bersama.mjs index.html`.
+
+## Mapel yang Tidak Diajarkan per Kelas
+
+- `MAPEL_TIDAK_DIAJARKAN_PER_KELAS` di `index.html` menyaring mapel bawaan per kelas. Saat ini XI TKJ tidak memakai Sejarah, Konsentrasi Keahlian TKJ, Koding dan Kecerdasan Artifisial, serta Spreadsheet / Pengolah Angka (keputusan admin 13 Des 2026).
+- Berlaku untuk input nilai, Progres Rapor, Nilai Belum Diisi & Pengingat, Atur Guru Pengampu, Leger, dan Cetak Rapor. Pengaturan Kelola Mapel lokal tidak bisa memunculkannya lagi. Nilai lama di Sheets tidak dihapus.
+- Uji: `node tests/mapel-tidak-diajarkan.mjs index.html`.
