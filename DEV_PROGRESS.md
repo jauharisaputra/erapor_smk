@@ -29,6 +29,6 @@
 
 ## Mapel yang Tidak Diajarkan per Kelas
 
-- `MAPEL_TIDAK_DIAJARKAN_PER_KELAS` di `index.html` menyaring mapel bawaan per kelas. Saat ini XI TKJ tidak memakai Sejarah, Konsentrasi Keahlian TKJ, Koding dan Kecerdasan Artifisial, serta Spreadsheet / Pengolah Angka (keputusan admin 13 Des 2026).
+- `MAPEL_TIDAK_DIAJARKAN_PER_KELAS` di `index.html` menyaring mapel bawaan per kelas. Saat ini XI TKJ tidak memakai Sejarah, Konsentrasi Keahlian TKJ, Koding dan Kecerdasan Artifisial, serta Spreadsheet / Pengolah Angka, dan X TKJ tidak memakai Keamanan Jaringan karena hanya punya satu mapel kejuruan TKJ, Dasar-Dasar Teknik Jaringan Komputer dan Telekomunikasi (keputusan admin 13 Des 2026). Keamanan Jaringan tetap ada di XI dan XII TKJ.
 - Berlaku untuk input nilai, Progres Rapor, Nilai Belum Diisi & Pengingat, Atur Guru Pengampu, Leger, dan Cetak Rapor. Pengaturan Kelola Mapel lokal tidak bisa memunculkannya lagi. Nilai lama di Sheets tidak dihapus.
 - Uji: `node tests/mapel-tidak-diajarkan.mjs index.html`.

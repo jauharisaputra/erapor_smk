@@ -1,5 +1,6 @@
 // Uji menu "Nilai Belum Diisi & Pengingat": daftar nilai kosong/0 per kelas-mapel dan pesan WA per guru.
-// Kasus nyata X TKJ (12 Des 2026): Keamanan Jaringan 0 untuk 4 siswa, Projek IPAS 0 untuk 4, Bahasa Indonesia 1 belum ada baris.
+// Kasus nyata X TKJ (12 Des 2026): mapel pilihan 0 untuk 4 siswa, Projek IPAS 0 untuk 4, Bahasa Indonesia 1 belum ada baris.
+// Sejak 13 Des 2026 Keamanan Jaringan tidak diajarkan di X TKJ, jadi contoh mapel pilihan memakai Koding dan Kecerdasan Artifisial (Liliana).
 // Jalankan: npm install jsdom@26 lalu node tests/nilai-belum-diisi.mjs index.html
 import fs from 'node:fs';
 const html = fs.readFileSync(process.argv[2], 'utf8');
@@ -90,8 +91,8 @@ const awal = await device('STRUKTUR');
 const mapelX = awal.ev(`getMapelForContext('X TKJ', ${JSON.stringify(TKJ)})`);
 const mapelXI = awal.ev(`getMapelForContext('XI TKJ', ${JSON.stringify(TKJ)})`);
 awal.close();
-const KJ = 'Keamanan Jaringan', IPAS = 'Projek Ilmu Pengetahuan Alam dan Sosial', BI = 'Bahasa Indonesia';
-check(mapelX.includes(KJ) && mapelX.includes(IPAS) && mapelX.includes(BI), 'Struktur X TKJ memuat KJ, Projek IPAS, Bahasa Indonesia');
+const KJ = 'Koding dan Kecerdasan Artifisial', IPAS = 'Projek Ilmu Pengetahuan Alam dan Sosial', BI = 'Bahasa Indonesia';
+check(mapelX.includes(KJ) && mapelX.includes(IPAS) && mapelX.includes(BI), 'Struktur X TKJ memuat Koding, Projek IPAS, Bahasa Indonesia');
 const kosongKJ = ['1449', '1456', '1452', '1436'], kosongIPAS = ['1456', '1453', '1455', '1454'];
 for (const s of siswa.filter(s => s.kelas === 'X TKJ')) {
   for (const mapel of mapelX) {
@@ -118,12 +119,12 @@ db.nilai.push({ nis: '1342', mapel: 'Matematika', nilai_akhir: 85, tp_tercapai: 
   const baris = d.ev(`dataNilaiBelumDiisi(['X TKJ']).map(b => ({ mapel: b.mapel, nis: b.kosong.map(s => s.nis).sort(), total: b.total, pilihan: b.pilihan, guru: b.pengampu?.nama || null, kandidat: b.kandidat.map(g => g.nama) }))`);
   const cari = m => baris.find(b => b.mapel === m);
   check(baris.length === 3, `X TKJ: tepat 3 kelas-mapel belum lengkap (${baris.map(b => b.mapel).join(' | ')})`);
-  check(JSON.stringify(cari(KJ)?.nis) === JSON.stringify([...kosongKJ].sort()) && cari(KJ)?.pilihan, 'Keamanan Jaringan: 4 siswa, ditandai mapel pilihan');
+  check(JSON.stringify(cari(KJ)?.nis) === JSON.stringify([...kosongKJ].sort()) && cari(KJ)?.pilihan, 'Koding: 4 siswa, ditandai mapel pilihan');
   check(JSON.stringify(cari(IPAS)?.nis) === JSON.stringify([...kosongIPAS].sort()), 'Projek IPAS: 4 siswa bernilai 0');
   check(JSON.stringify(cari(BI)?.nis) === '["1438"]', 'Bahasa Indonesia: Eric Hon (tidak ada baris nilai)');
   check(cari(KJ)?.total === 24, `Siswa Tidak Aktif tidak dihitung (total ${cari(KJ)?.total} siswa aktif)`);
   check(!baris.some(b => b.mapel === 'Dasar-Dasar Kejuruan'), 'Mapel lama Dasar-Dasar Kejuruan tidak dihitung (sama seperti leger)');
-  check(cari(KJ)?.guru === 'Jauhari Saputra, S.Kom.', `Pengampu KJ X TKJ dari Ampu: ${cari(KJ)?.guru}`);
+  check(cari(KJ)?.guru === 'Lilina Sari, S.Kom', `Pengampu Koding X TKJ dari Ampu ("Codeing (Kelas X)"): ${cari(KJ)?.guru}`);
   check(/^Rolin/.test(cari(BI)?.guru || ''), `Pengampu Bahasa Indonesia: ${cari(BI)?.guru}`);
   console.log('  info: kandidat Projek IPAS X TKJ =', JSON.stringify(cari(IPAS)?.kandidat), 'terpilih =', cari(IPAS)?.guru);
 
@@ -133,11 +134,11 @@ db.nilai.push({ nis: '1342', mapel: 'Matematika', nilai_akhir: 85, tp_tercapai: 
   check(!teks.includes('BONG JESIKA'), 'Siswa Tidak Aktif tidak muncul');
   const kartu = [...doc.querySelectorAll('[data-pengingat-guru]')];
   check(kartu.length >= 2, `Ada kartu pesan per guru (${kartu.length})`);
-  const pesanJauhari = d.ev(`pesanPengingat[kelompokPengingat(dataNilaiBelumDiisi(['X TKJ'])).findIndex(k => k.nama === 'Jauhari Saputra, S.Kom.')]`);
-  check(/Bapak\/Ibu Jauhari Saputra, S\.Kom\.,/.test(pesanJauhari) && pesanJauhari.includes('*X TKJ - Keamanan Jaringan*') &&
-    pesanJauhari.includes('1. ') && pesanJauhari.includes('DIKSON') && pesanJauhari.includes('mapel pilihan'), 'Pesan WA untuk Jauhari berisi kelas, mapel, daftar siswa, catatan mapel pilihan');
+  const pesanJauhari = d.ev(`pesanPengingat[kelompokPengingat(dataNilaiBelumDiisi(['X TKJ'])).findIndex(k => k.nama === 'Lilina Sari, S.Kom')]`);
+  check(/Bapak\/Ibu Lilina Sari, S\.Kom,/.test(pesanJauhari) && pesanJauhari.includes('*X TKJ - Koding dan Kecerdasan Artifisial*') &&
+    pesanJauhari.includes('1. ') && pesanJauhari.includes('DIKSON') && pesanJauhari.includes('mapel pilihan'), 'Pesan WA untuk Liliana berisi kelas, mapel, daftar siswa, catatan mapel pilihan');
   check(pesanJauhari.includes('menu Nilai Akademik & TP') && /Salam,\n/.test(pesanJauhari), 'Pesan WA berisi langkah mengisi dan nama pengirim');
-  check(!pesanJauhari.includes('ERIC HON'), 'Pesan Jauhari tidak berisi mapel guru lain');
+  check(!pesanJauhari.includes('ERIC HON'), 'Pesan Liliana tidak berisi mapel guru lain');
 
   // Salin
   const i = d.ev(`kelompokPengingat(dataNilaiBelumDiisi(['X TKJ'])).findIndex(k => /^Rolin/.test(k.nama))`);
