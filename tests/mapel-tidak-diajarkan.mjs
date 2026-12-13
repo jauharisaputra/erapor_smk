@@ -1,12 +1,13 @@
 // Uji: mapel yang tidak diajarkan di XI TKJ (Sejarah, Konsentrasi Keahlian TKJ, Koding dan Kecerdasan Artifisial,
 // Spreadsheet / Pengolah Angka) tidak muncul di input nilai, progres, pengingat, atur pengampu, leger, dan cetak rapor.
-// Kelas lain tidak berubah, dan nilai lama di Sheets tidak dihapus.
+// Keamanan Jaringan juga dilepas dari X TKJ (X TKJ hanya punya satu mapel kejuruan TKJ). Kelas lain tidak berubah, dan nilai lama di Sheets tidak dihapus.
 // Jalankan: npm install jsdom@26 lalu node tests/mapel-tidak-diajarkan.mjs index.html
 import fs from 'node:fs';
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const KONS_TKJ = 'Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)';
 const KODING = 'Koding dan Kecerdasan Artifisial', SPREAD = 'Spreadsheet / Pengolah Angka', SEJARAH = 'Sejarah';
 const DILEPAS = [SEJARAH, KONS_TKJ, KODING, SPREAD];
+const DPK_TKJ = 'Dasar-Dasar Teknik Jaringan Komputer dan Telekomunikasi';
 const users = [
   { username: 'jauhari.saputra', password: 'x', nama: 'Jauhari Saputra, S.Kom.', role: 'admin', ampu: 'DPK, TKBL, TJKN, KJ (X TKJ, XI TKJ, XII TKJ)' },
   { username: 'fajar', password: 'x', nama: 'Fajar Sharon Ginting, S. Pd', role: 'walas', ampu: 'Wali Kelas XI TKJ | PJOK (Kelas X, XI, XII)' },
@@ -26,7 +27,7 @@ const siswa = [
 const n = (nis, mapel, nilai_akhir) => ({ nis, mapel, nilai_akhir, tp_tercapai: '', tp_bimbingan: '', deskripsi: '', komponen_json: '' });
 const db = {
   nilai: [n('200', KONS_TKJ, 48), n('201', KONS_TKJ, 45), n('200', 'Keamanan Jaringan', 85), n('201', 'Keamanan Jaringan', 88),
-    n('200', 'Matematika', 72), n('300', KONS_TKJ, 80), n('300', KODING, 81), n('100', SEJARAH, 77)],
+    n('200', 'Matematika', 72), n('300', KONS_TKJ, 80), n('300', KODING, 81), n('100', SEJARAH, 77), n('100', 'Keamanan Jaringan', 80), n('100', DPK_TKJ, 84), n('300', 'Keamanan Jaringan', 86)],
   log: []
 };
 function gas(body) {
@@ -118,6 +119,29 @@ const teksRapor = (d, nis) => d.ev(`(() => { const s = db.siswa.find(x => x.nis 
 
   check(d.ev(`db.siswa.find(x => x.nis === '200').nilaiMapel[${J(KONS_TKJ)}]?.nilai`) === 48, 'Nilai lama Konsentrasi TKJ B1 (48) tetap ada di data, hanya disembunyikan');
   check(!db.log.some(a => /save|delete|hapus/i.test(a)), `Tidak ada data yang dikirim/dihapus ke Sheets (${J([...new Set(db.log)])})`);
+  d.close();
+}
+
+// 1b. Keamanan Jaringan dilepas dari X TKJ, tetap ada di XI dan XII TKJ
+{
+  const d = await device('ADMIN-X');
+  await login(d, 'jauhari.saputra');
+  const KJ = 'Keamanan Jaringan';
+  const xTkj = d.ev(`getMapelForContext('X TKJ', ${J(TKJ)})`);
+  check(!xTkj.includes(KJ), 'Daftar mapel X TKJ tanpa Keamanan Jaringan');
+  check(xTkj.includes(DPK_TKJ) && xTkj.includes(KODING) && xTkj.includes(SEJARAH), 'X TKJ tetap punya Dasar-Dasar TJKT, Koding, dan Sejarah');
+  check(d.ev(`getMapelForContext('XI TKJ', ${J(TKJ)})`).includes(KJ) && d.ev(`getMapelForContext('XII TKJ', ${J(TKJ)})`).includes(KJ),
+    'Keamanan Jaringan tetap ada di XI TKJ dan XII TKJ');
+  check(!d.ev(`dataProgresRapor(['X TKJ']).map(b => b.mapel)`).includes(KJ), 'Progres Rapor X TKJ tanpa Keamanan Jaringan');
+  check(!d.ev(`dataNilaiBelumDiisi(['X TKJ']).map(b => b.mapel)`).includes(KJ), 'Nilai Belum Diisi & Pengingat X TKJ tanpa Keamanan Jaringan');
+  check(!d.ev(`dataAturPengampu().some(b => b.kelas === 'X TKJ' && b.mapel === ${J(KJ)})`), 'Atur Guru Pengampu X TKJ tanpa Keamanan Jaringan');
+  const leger = d.ev(`dataLeger('X TKJ').mapel`);
+  check(!leger.includes(KJ) && leger.includes(DPK_TKJ), `Leger X TKJ tanpa Keamanan Jaringan, tetap ada Dasar-Dasar TJKT (${J(leger)})`);
+  check(d.ev(`dataLeger('XII TKJ').mapel`).includes(KJ), 'Leger XII TKJ tetap memuat Keamanan Jaringan');
+  const rapor = teksRapor(d, '100');
+  check(!/Keamanan Jaringan/.test(rapor) && /Dasar-Dasar Teknik Jaringan/.test(rapor), 'Cetak rapor X TKJ tanpa Keamanan Jaringan');
+  check(/Keamanan Jaringan/.test(teksRapor(d, '300')), 'Cetak rapor XII TKJ tetap memuat Keamanan Jaringan');
+  check(d.ev(`db.siswa.find(x => x.nis === '100').nilaiMapel[${J(KJ)}]?.nilai`) === 80, 'Nilai lama Keamanan Jaringan X TKJ (80) tetap ada di data');
   d.close();
 }
 

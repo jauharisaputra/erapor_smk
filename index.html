@@ -786,10 +786,12 @@
       ]
     };
 
-    // Mapel yang tidak diajarkan di kelas tertentu (keputusan admin 13 Des 2026).
+    // Mapel yang tidak diajarkan di kelas tertentu (keputusan admin 13 Des 2026: XI TKJ dan X TKJ).
     // Hanya disembunyikan dari aplikasi (input nilai, progres, pengingat, atur pengampu, leger, cetak rapor);
     // nilai lama di Sheets tidak dihapus. Kelas lain tetap memakai struktur bawaan.
     const MAPEL_TIDAK_DIAJARKAN_PER_KELAS = {
+      // X TKJ hanya punya satu mapel kejuruan TKJ: Dasar-Dasar Teknik Jaringan Komputer dan Telekomunikasi.
+      "X TKJ": ["Keamanan Jaringan"],
       "XI TKJ": [
         "Sejarah",
         "Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)",
