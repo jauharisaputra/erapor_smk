@@ -32,3 +32,11 @@
 - `MAPEL_TIDAK_DIAJARKAN_PER_KELAS` di `index.html` menyaring mapel bawaan per kelas. Saat ini XI TKJ tidak memakai Sejarah, Konsentrasi Keahlian TKJ, Koding dan Kecerdasan Artifisial, serta Spreadsheet / Pengolah Angka, dan X TKJ tidak memakai Keamanan Jaringan karena hanya punya satu mapel kejuruan TKJ, Dasar-Dasar Teknik Jaringan Komputer dan Telekomunikasi (keputusan admin 13 Des 2026). Keamanan Jaringan tetap ada di XI dan XII TKJ.
 - Berlaku untuk input nilai, Progres Rapor, Nilai Belum Diisi & Pengingat, Atur Guru Pengampu, Leger, dan Cetak Rapor. Pengaturan Kelola Mapel lokal tidak bisa memunculkannya lagi. Nilai lama di Sheets tidak dihapus.
 - Uji: `node tests/mapel-tidak-diajarkan.mjs index.html`.
+
+## Catatan Wali Kelas Otomatis
+
+- Menu **Absensi, Ekskul & PKL** punya tombol **Buat Catatan Otomatis**. Satu klik menyusun catatan seluruh siswa kelas terpilih tanpa layanan AI luar (aturan + templat di `TEMPLAT_CATATAN`).
+- Bahan: nilai akhir tersimpan (rata-rata, mapel terkuat, mapel di bawah KKM; KKM dari pengaturan penilaian bersama, lalu KKTP, lalu batas minimum Rentang Nilai), sakit/izin/tanpa keterangan, ekskul + predikat (Sangat Baik/A, Baik/B/aktif, Cukup/C, Kurang/D), dan mitra PKL. Mapel PKL tidak dihitung dalam rata-rata.
+- Variasi: tiap bagian kalimat dipilih dari beberapa templat; yang paling jarang dipakai di kelas itu didahulukan (urutan acak tetap per NIS + putaran), urutan kalimat kehadiran/kegiatan diselang-seling. Panjang maks. 520 karakter.
+- Pilihan **Isi yang masih kosong saja** (kosong, "-", atau kalimat bawaan aplikasi) atau **Timpa semua** (perlu konfirmasi, juga untuk variasi lain). Tiap siswa punya tautan **Buat otomatis / Buat ulang otomatis**. Hasil ditandai ungu dan baru tersimpan setelah **Simpan Data Wali Kelas**.
+- Uji: `node tests/catatan-walas-otomatis.mjs index.html`.
