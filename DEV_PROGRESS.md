@@ -40,3 +40,11 @@
 - Variasi: tiap bagian kalimat dipilih dari beberapa templat; yang paling jarang dipakai di kelas itu didahulukan (urutan acak tetap per NIS + putaran), urutan kalimat kehadiran/kegiatan diselang-seling. Panjang maks. 520 karakter.
 - Pilihan **Isi yang masih kosong saja** (kosong, "-", atau kalimat bawaan aplikasi) atau **Timpa semua** (perlu konfirmasi, juga untuk variasi lain). Tiap siswa punya tautan **Buat otomatis / Buat ulang otomatis**. Hasil ditandai ungu dan baru tersimpan setelah **Simpan Data Wali Kelas**.
 - Uji: `node tests/catatan-walas-otomatis.mjs index.html`.
+
+## Atur Halaman Cetak Rapor
+
+- Tombol **Atur Halaman Cetak** di menu Cetak Rapor membuka panel per kelas: pilihan cepat **Bawaan** (A + B halaman 1, C sampai TTD halaman 2), **Nilai sendiri** (A halaman 1, B sampai TTD halaman 2), **Satu halaman**, atau atur sendiri (jumlah halaman 1-4, halaman untuk A, B, C, D, E, Tanda Tangan). Juga ukuran huruf tabel nilai (Otomatis dikecilkan sampai 10px / Normal) dan logo latar sekolah (pakai / tidak).
+- Tata letak bawaan dengan huruf Otomatis memakai jalur cetak lama tanpa perubahan. Tata letak lain memakai `.rapor-halaman-atur` (lembar baru per halaman) dan `.rapor-blok-atur` (C, D, E, TTD tidak terpotong). Bila satu halaman tidak muat, isinya berlanjut tanpa terpotong, halaman berikutnya menyusul di bawahnya, dan muncul peringatan di atas pratinjau (`#peringatan-tata-letak`).
+- Pengaturan disimpan per kelas ke tab TP (`__erapor_atur_cetak_v1__`, aksi `addTP`) oleh admin atau wali kelas itu; baris terbaru berlaku di semua laptop, juga disimpan sebagai cache browser. Perubahan yang belum disimpan hanya berlaku di sesi itu.
+- Cetak Massal mengikuti pengaturan: tata letak bawaan tetap "A dan B" / "C sampai Tanda Tangan", tata letak lain memakai "Laporan Halaman 1, 2, ...".
+- Uji: `node tests/atur-halaman-cetak.mjs index.html`.
