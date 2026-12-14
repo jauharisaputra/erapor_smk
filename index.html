@@ -99,20 +99,25 @@
       .rapor-tabel-akademik .rapor-judul-kelompok {
         break-after: avoid;
       }
-      /* Bagian B (PKL) sampai tanda tangan selalu mulai di halaman baru setelah tabel nilai akademik, dalam satu halaman. */
+      /* B. PKL ikut halaman nilai akademik dan tidak terpotong. */
+      .rapor-bagian-pkl {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      /* C. Ekstrakurikuler sampai tanda tangan selalu mulai di halaman baru (halaman 2), dalam satu halaman. */
       .rapor-bagian-akhir {
         break-before: page;
         page-break-before: always;
         break-inside: avoid;
         page-break-inside: avoid;
       }
-      /* Cetak massal tanpa halaman nilai: bagian B..tanda tangan sudah berada di awal lembar. */
+      /* Cetak massal tanpa halaman nilai: bagian C..tanda tangan sudah berada di awal lembar. */
       .rapor-bagian-akhir.rapor-bagian-akhir-awal {
         break-before: auto;
         page-break-before: auto;
       }
-      /* Tabel nilai sudah bersambung ke halaman berikutnya: bagian B..tanda tangan menyusul di bawah
-         sisa tabel bila muat utuh (tetap tidak terpotong), agar tidak ada halaman yang hampir kosong. */
+      /* Nilai + PKL sudah bersambung ke halaman berikutnya (rapor dengan banyak mapel): bagian C..tanda tangan
+         menyusul di bawahnya bila muat utuh (tetap tidak terpotong), agar tidak ada halaman yang hampir kosong. */
       .rapor-bagian-akhir.rapor-bagian-akhir-lanjut {
         break-before: auto;
         page-break-before: auto;
@@ -158,6 +163,14 @@
       body:not(.printing-akun-pdf):has(#print-area .rapor-sheet) :is(#app-screen, main, #main-content, #print-area, #print-area .rapor-paket, #print-area .rapor-sheet) {
         background: transparent !important;
       }
+    }
+  </style>
+  <style>
+    /* Tabel nilai rapor yang dirapatkan agar A. Nilai Akademik + B. PKL muat di halaman 1 (lihat aturPemisahBagianAkhirRapor). */
+    .rapor-tabel-akademik.rapor-tabel-rapat td {
+      line-height: 1.25;
+      padding-top: 2px;
+      padding-bottom: 2px;
     }
   </style>
   <style id="aturan-halaman-rapor" media="print"></style>
@@ -6778,7 +6791,8 @@
     }
 
     // halaman: null = semua halaman (seperti biasa). Objek { sampul, biodata, nilai, akhir } = hanya bagian yang dipilih.
-    // sampul & biodata hanya ada di kelas 10; nilai = identitas + A. Nilai Akademik; akhir = B PKL sampai tanda tangan.
+    // sampul & biodata hanya ada di kelas 10; nilai = identitas + A. Nilai Akademik + B. PKL (halaman 1);
+    // akhir = C. Ekstrakurikuler sampai tanda tangan (halaman 2).
     function buildSingleRaporHtml(s, includeCoverBiodata = true, halaman = null) {
       if (!s || !bolehAksesKelasBinaan(s.kelas)) return '';
       ensureSiswaDefaults(s);
@@ -6829,7 +6843,7 @@
             <td class="border border-black px-1 py-1 text-center">${startNo + i}</td>
             <td class="border border-black px-2 py-1 break-words">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
             <td class="border border-black px-1 py-1 text-center font-bold break-words">${masalah || data.nilai}</td>
-            <td class="border border-black px-2 py-1 text-justify text-xs leading-snug break-words">${teksHtml(data.deskripsi || "-")}</td>
+            <td class="border border-black px-2 py-1 text-justify leading-snug break-words">${teksHtml(data.deskripsi || "-")}</td>
           </tr>
         `;
       }).join('');
@@ -6877,8 +6891,8 @@
           <table class="rapor-tabel-akademik w-full table-fixed border-collapse border border-black text-xs mb-5">
             <colgroup>
               <col class="w-[6%]">
-              <col class="w-[26%]">
-              <col class="w-[10%]">
+              <col class="w-[22%]">
+              <col class="w-[9%]">
               <col>
             </colgroup>
             <thead>
@@ -6906,8 +6920,8 @@
             </tbody>
           </table>
       `;
-      const bagianAkhirHtml = (kelasTambahan = '') => `
-          <div class="rapor-bagian-akhir${kelasTambahan}">
+      const bagianPklHtml = `
+          <div class="rapor-bagian-pkl">
           <p class="font-bold text-xs mb-1.5">B. PRAKTIK KERJA LAPANGAN (PKL)</p>
           <table class="w-full border-collapse border border-black text-xs mb-5">
             <thead>
@@ -6929,7 +6943,10 @@
               </tr>
             </tbody>
           </table>
-
+          </div>
+      `;
+      const bagianAkhirHtml = (kelasTambahan = '') => `
+          <div class="rapor-bagian-akhir${kelasTambahan}">
           <div class="space-y-4 mb-5 text-xs">
             <div class="break-inside-avoid">
               <p class="font-bold mb-1.5">C. EKSTRAKURIKULER</p>
@@ -7012,8 +7029,8 @@
       if (denganSampulBiodata && pilih.sampul) bagian.push(buildSampulKelas10Html(s));
       if (denganSampulBiodata && pilih.biodata) bagian.push(buildBiodataKelas10Html(s));
       if (pilih.nilai || pilih.akhir) {
-        // Tanpa bagian nilai, halaman B..tanda tangan langsung menjadi awal lembar sehingga tidak perlu pindah halaman lagi.
-        bagian.push(`${bukaSheetNilai}${pilih.nilai ? bagianNilaiHtml : ''}${pilih.akhir ? bagianAkhirHtml(pilih.nilai ? '' : ' rapor-bagian-akhir-awal') : ''}
+        // Tanpa bagian nilai, halaman C..tanda tangan langsung menjadi awal lembar sehingga tidak perlu pindah halaman lagi.
+        bagian.push(`${bukaSheetNilai}${pilih.nilai ? bagianNilaiHtml + bagianPklHtml : ''}${pilih.akhir ? bagianAkhirHtml(pilih.nilai ? '' : ' rapor-bagian-akhir-awal') : ''}
         </div>`);
       }
       return bagian.join('');
@@ -7712,8 +7729,8 @@
     const BAGIAN_CETAK_RAPOR = [
       { key: 'sampul', label: 'Sampul', ket: 'Halaman sampul berlogo', khususK10: true },
       { key: 'biodata', label: 'Identitas Peserta Didik', ket: 'Biodata dan pas foto', khususK10: true },
-      { key: 'nilai', label: 'A. Nilai Akademik', ket: 'Identitas singkat, tabel nilai, total dan rata-rata' },
-      { key: 'akhir', label: 'B sampai Tanda Tangan', ket: 'PKL, ekstrakurikuler, ketidakhadiran, catatan wali kelas, tanda tangan' }
+      { key: 'nilai', label: 'A. Nilai Akademik dan B. PKL', ket: 'Identitas singkat, tabel nilai, total dan rata-rata, PKL' },
+      { key: 'akhir', label: 'C sampai Tanda Tangan', ket: 'Ekstrakurikuler, ketidakhadiran, catatan wali kelas, tanda tangan' }
     ];
     let showCetakMassalPanel = false;
     const cetakMassal = { kelas: null, nis: new Set(), halaman: { sampul: true, biodata: true, nilai: true, akhir: true } };
@@ -7897,16 +7914,30 @@
       aturPemisahBagianAkhirRapor();
     }
 
-    // Bagian B (PKL) sampai tanda tangan biasanya mulai di halaman baru (masukan guru, PR #6).
-    // Jika tabel nilai akademik sendiri sudah tidak muat satu halaman A4, halaman kedua hanya berisi
-    // sisa tabel lalu kosong. Pada kasus itu bagian B..tanda tangan dibiarkan menyusul di halaman
-    // sisa tabel (tetap utuh, pindah ke halaman berikutnya bila tidak muat). Diukur dengan lebar
-    // dan tinggi isi halaman cetak (A4, margin 1,5 cm).
+    // Tata letak rapor (masukan Wakakur): halaman 1 = identitas + A. Nilai Akademik + B. PKL,
+    // halaman 2 = C. Ekstrakurikuler sampai tanda tangan. Bila A + B tidak muat satu halaman A4, huruf tabel
+    // nilai dirapatkan lalu dikecilkan bertahap (paling kecil 10px = 7,5pt) supaya tabel tidak terpotong.
+    // Bila tetap tidak muat (rapor dengan banyak mapel), huruf kembali normal, baris tabel tetap utuh,
+    // dan bagian C..tanda tangan menyusul di bawahnya bila muat agar tidak ada halaman hampir kosong.
+    // Diukur dengan lebar dan tinggi isi halaman cetak (A4, margin 1,5 cm).
+    // Tahap perapatan: ukuran huruf tabel (px) dan apakah baris dirapatkan (spasi baris 1,25, jarak sel 2px).
+    const TAHAP_RAPAT_NILAI = [
+      { huruf: 12, rapat: false },
+      { huruf: 12, rapat: true },
+      { huruf: 11.5, rapat: true },
+      { huruf: 11, rapat: true },
+      { huruf: 10.5, rapat: true },
+      { huruf: 10, rapat: true }
+    ];
+    function terapkanTahapRapat(tabel, tahap) {
+      tabel.style.fontSize = tahap && tahap.huruf !== 12 ? `${tahap.huruf}px` : '';
+      tabel.classList.toggle('rapor-tabel-rapat', !!(tahap && tahap.rapat));
+    }
     function aturPemisahBagianAkhirRapor() {
       const area = document.getElementById('print-area');
       if (!area) return;
-      const daftarBagian = [...area.querySelectorAll('.rapor-sheet .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal)')];
-      if (!daftarBagian.length) return;
+      const daftarSheet = [...area.querySelectorAll('.rapor-sheet')].filter(sh => sh.querySelector('.rapor-tabel-akademik'));
+      if (!daftarSheet.length) return;
       const ukur = document.createElement('div');
       ukur.setAttribute('aria-hidden', 'true');
       ukur.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;width:180mm;font-family:"Times New Roman",Times,serif;font-size:11pt;';
@@ -7916,25 +7947,35 @@
       document.body.appendChild(ukur);
       try {
         const tinggiHalaman = penggaris.getBoundingClientRect().height;
-        // Tabel yang hampir memenuhi halaman juga dihitung bersambung: sisa ruangnya jauh lebih kecil
-        // dari bagian B..tanda tangan, jadi bagian itu tetap pindah utuh ke halaman berikutnya.
-        const cadangan = 60;
-        daftarBagian.forEach(bagian => {
-          bagian.classList.remove('rapor-bagian-akhir-lanjut');
-          const sheet = bagian.closest('.rapor-sheet');
+        // Cadangan untuk selisih ukuran layar dan cetak, supaya tabel benar-benar tidak terpotong.
+        const cadangan = 30;
+        daftarSheet.forEach(sheet => {
+          const tabel = sheet.querySelector('.rapor-tabel-akademik');
+          const akhir = sheet.querySelector('.rapor-bagian-akhir:not(.rapor-bagian-akhir-awal)');
+          terapkanTahapRapat(tabel, null);
+          tabel.removeAttribute('data-ukuran-huruf');
+          if (akhir) akhir.classList.remove('rapor-bagian-akhir-lanjut');
           const salinan = sheet.cloneNode(true);
           salinan.style.padding = '0';
           salinan.style.margin = '0';
           salinan.style.maxWidth = 'none';
           salinan.style.border = '0';
           ukur.appendChild(salinan);
-          const bagianSalinan = salinan.querySelector('.rapor-bagian-akhir:not(.rapor-bagian-akhir-awal)');
-          const atasSheet = salinan.getBoundingClientRect().top;
-          const kotakBagian = bagianSalinan.getBoundingClientRect();
-          const tinggiNilai = kotakBagian.top - atasSheet;
+          const tabelSalinan = salinan.querySelector('.rapor-tabel-akademik');
+          const ujungNilai = salinan.querySelector('.rapor-bagian-pkl') || tabelSalinan;
+          const tinggiNilai = () => ujungNilai.getBoundingClientRect().bottom - salinan.getBoundingClientRect().top;
+          let tahapMuat = null;
+          for (const tahap of TAHAP_RAPAT_NILAI) {
+            terapkanTahapRapat(tabelSalinan, tahap);
+            const tinggi = tinggiNilai();
+            if (tinggi > 0 && tinggi <= tinggiHalaman - cadangan) { tahapMuat = tahap; break; }
+          }
           ukur.removeChild(salinan);
-          if (tinggiNilai > tinggiHalaman - cadangan) {
-            bagian.classList.add('rapor-bagian-akhir-lanjut');
+          if (tahapMuat !== null) {
+            terapkanTahapRapat(tabel, tahapMuat);
+            tabel.setAttribute('data-ukuran-huruf', String(tahapMuat.huruf));
+          } else if (akhir) {
+            akhir.classList.add('rapor-bagian-akhir-lanjut');
           }
         });
       } finally {
