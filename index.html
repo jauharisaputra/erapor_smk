@@ -111,6 +111,12 @@
         break-before: auto;
         page-break-before: auto;
       }
+      /* Tabel nilai sudah bersambung ke halaman berikutnya: bagian B..tanda tangan menyusul di bawah
+         sisa tabel bila muat utuh (tetap tidak terpotong), agar tidak ada halaman yang hampir kosong. */
+      .rapor-bagian-akhir.rapor-bagian-akhir-lanjut {
+        break-before: auto;
+        page-break-before: auto;
+      }
       @page { size: A4 portrait; margin: 1.5cm; }
     }
   </style>
@@ -6820,10 +6826,10 @@
         const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
         return `
           <tr>
-            <td class="border border-black px-1 py-1.5 text-center">${startNo + i}</td>
-            <td class="border border-black px-2 py-1.5 break-words">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
-            <td class="border border-black px-1 py-1.5 text-center font-bold break-words">${masalah || data.nilai}</td>
-            <td class="border border-black px-2 py-1.5 text-justify text-xs leading-relaxed break-words">${teksHtml(data.deskripsi || "-")}</td>
+            <td class="border border-black px-1 py-1 text-center">${startNo + i}</td>
+            <td class="border border-black px-2 py-1 break-words">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
+            <td class="border border-black px-1 py-1 text-center font-bold break-words">${masalah || data.nilai}</td>
+            <td class="border border-black px-2 py-1 text-justify text-xs leading-snug break-words">${teksHtml(data.deskripsi || "-")}</td>
           </tr>
         `;
       }).join('');
@@ -7888,6 +7894,52 @@
           ${buildSingleRaporHtml(s, true, halaman)}
         </div>
       `).join('');
+      aturPemisahBagianAkhirRapor();
+    }
+
+    // Bagian B (PKL) sampai tanda tangan biasanya mulai di halaman baru (masukan guru, PR #6).
+    // Jika tabel nilai akademik sendiri sudah tidak muat satu halaman A4, halaman kedua hanya berisi
+    // sisa tabel lalu kosong. Pada kasus itu bagian B..tanda tangan dibiarkan menyusul di halaman
+    // sisa tabel (tetap utuh, pindah ke halaman berikutnya bila tidak muat). Diukur dengan lebar
+    // dan tinggi isi halaman cetak (A4, margin 1,5 cm).
+    function aturPemisahBagianAkhirRapor() {
+      const area = document.getElementById('print-area');
+      if (!area) return;
+      const daftarBagian = [...area.querySelectorAll('.rapor-sheet .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal)')];
+      if (!daftarBagian.length) return;
+      const ukur = document.createElement('div');
+      ukur.setAttribute('aria-hidden', 'true');
+      ukur.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;width:180mm;font-family:"Times New Roman",Times,serif;font-size:11pt;';
+      const penggaris = document.createElement('div');
+      penggaris.style.cssText = 'height:267mm;';
+      ukur.appendChild(penggaris);
+      document.body.appendChild(ukur);
+      try {
+        const tinggiHalaman = penggaris.getBoundingClientRect().height;
+        // Tabel yang hampir memenuhi halaman juga dihitung bersambung: sisa ruangnya jauh lebih kecil
+        // dari bagian B..tanda tangan, jadi bagian itu tetap pindah utuh ke halaman berikutnya.
+        const cadangan = 60;
+        daftarBagian.forEach(bagian => {
+          bagian.classList.remove('rapor-bagian-akhir-lanjut');
+          const sheet = bagian.closest('.rapor-sheet');
+          const salinan = sheet.cloneNode(true);
+          salinan.style.padding = '0';
+          salinan.style.margin = '0';
+          salinan.style.maxWidth = 'none';
+          salinan.style.border = '0';
+          ukur.appendChild(salinan);
+          const bagianSalinan = salinan.querySelector('.rapor-bagian-akhir:not(.rapor-bagian-akhir-awal)');
+          const atasSheet = salinan.getBoundingClientRect().top;
+          const kotakBagian = bagianSalinan.getBoundingClientRect();
+          const tinggiNilai = kotakBagian.top - atasSheet;
+          ukur.removeChild(salinan);
+          if (tinggiNilai > tinggiHalaman - cadangan) {
+            bagian.classList.add('rapor-bagian-akhir-lanjut');
+          }
+        });
+      } finally {
+        ukur.remove();
+      }
     }
 
     function updatePreviewRapor(nis) {
