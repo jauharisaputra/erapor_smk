@@ -48,3 +48,12 @@
 - Pengaturan disimpan per kelas ke tab TP (`__erapor_atur_cetak_v1__`, aksi `addTP`) oleh admin atau wali kelas itu; baris terbaru berlaku di semua laptop, juga disimpan sebagai cache browser. Perubahan yang belum disimpan hanya berlaku di sesi itu.
 - Cetak Massal mengikuti pengaturan: tata letak bawaan tetap "A dan B" / "C sampai Tanda Tangan", tata letak lain memakai "Laporan Halaman 1, 2, ...".
 - Uji: `node tests/atur-halaman-cetak.mjs index.html`.
+
+## Logo latar per halaman di pratinjau (14 Des 2026)
+- Masukan Wakakur: logo latar tidak di tengah dan terbelah di dua halaman. Sebab: di pratinjau layar logo dipasang sekali
+  (`.rapor-sheet::before`) di tengah satu lembar layar yang berisi dua halaman cetak, jadi logo jatuh di batas halaman 1 dan 2.
+- `pasangLogoLatarPratinjau()` (dipanggil di akhir `aturPemisahBagianAkhirRapor`, saat gambar TTD selesai dimuat, dan saat ukuran
+  jendela berubah) membuat pratinjau seperti kertas: setiap halaman cetak diberi tinggi satu halaman A4 (isi 180 x 267 mm,
+  diskalakan ke lebar isi lembar layar), garis "Halaman 2" untuk tata letak bawaan, dan satu `.rapor-logo-layar` di tengah setiap halaman.
+  Semua tambahan `no-print`; tinggi lembar memakai variabel `--rapor-tinggi-layar` di `@media screen` saja.
+- Cetak tidak berubah: `#watermark-rapor` (position: fixed) tetap diulang Chrome di tengah setiap halaman.

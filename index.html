@@ -149,21 +149,30 @@
       --ukuran-watermark-rapor: 95%;
     }
     #watermark-rapor { display: none; }
-    /* Pratinjau di layar: logo samar di tengah setiap lembar rapor */
+    /* Pratinjau di layar: logo samar di tengah setiap halaman cetak */
     #print-area .rapor-sheet { position: relative; isolation: isolate; }
-    #print-area .rapor-sheet::before {
-      content: "";
+    /* Satu logo untuk setiap halaman cetak (dipasang oleh pasangLogoLatarPratinjau), bukan satu logo untuk
+       satu lembar layar yang berisi beberapa halaman. Logo dibatasi lebar 95% dan tinggi kotak halamannya. */
+    #print-area .rapor-logo-layar {
       position: absolute;
-      inset: 0;
-      background: var(--logo-watermark-rapor) center / var(--ukuran-watermark-rapor) auto no-repeat;
+      left: 0;
+      right: 0;
+      padding: 0 2.5%;
+      background: var(--logo-watermark-rapor) center / contain no-repeat;
+      background-origin: content-box;
+      background-clip: content-box;
       opacity: var(--opasitas-watermark-rapor);
       z-index: -1;
       pointer-events: none;
     }
-    #print-area.tanpa-logo-latar .rapor-sheet::before { display: none; }
+    #print-area.tanpa-logo-latar .rapor-logo-layar { display: none; }
+    @media screen {
+      /* Tinggi lembar di layar mengikuti jumlah halaman cetak (diisi pasangLogoLatarPratinjau). */
+      #print-area .rapor-sheet.rapor-tinggi-layar { min-height: var(--rapor-tinggi-layar); }
+    }
     @media print {
       /* Satu elemen fixed diulang browser di setiap halaman cetak, termasuk halaman lanjutan */
-      #print-area .rapor-sheet::before { display: none !important; }
+      #print-area .rapor-logo-layar { display: none !important; }
       body:not(.printing-akun-pdf):has(#print-area .rapor-sheet) #watermark-rapor {
         display: block !important;
         position: fixed;
@@ -8321,7 +8330,7 @@ ${htmlCatatan}
       if (!area) return;
       const daftarSheet = [...area.querySelectorAll('.rapor-sheet')].filter(sh => sh.querySelector('.rapor-tabel-akademik, .rapor-halaman-atur'));
       daftarSheet.forEach(sh => sh.removeAttribute('data-peringatan-halaman'));
-      if (!daftarSheet.length) { tampilkanPeringatanTataLetak(); return; }
+      if (!daftarSheet.length) { tampilkanPeringatanTataLetak(); pasangLogoLatarPratinjau(); return; }
       const ukur = document.createElement('div');
       ukur.setAttribute('aria-hidden', 'true');
       ukur.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;width:180mm;font-family:"Times New Roman",Times,serif;font-size:11pt;';
@@ -8380,7 +8389,93 @@ ${htmlCatatan}
         ukur.remove();
       }
       tampilkanPeringatanTataLetak();
+      pasangLogoLatarPratinjau();
     }
+
+    // Pratinjau layar dibuat seperti lembar kertas: setiap halaman cetak diberi tinggi satu halaman A4
+    // (isi 180 x 267 mm, diskalakan ke lebar isi lembar di layar) dan satu logo latar di tengahnya.
+    // Dulu logo dipasang sekali di tengah satu lembar layar yang berisi dua halaman cetak, sehingga logo jatuh
+    // di batas halaman 1 dan 2. Halaman yang isinya melimpah diberi tinggi dua halaman dan dua logo.
+    // Semua tambahan ini hanya untuk layar (no-print); saat dicetak, #watermark-rapor diulang browser di setiap halaman.
+    let jadwalLogoLatar = 0;
+    function jadwalkanLogoLatarPratinjau() {
+      clearTimeout(jadwalLogoLatar);
+      jadwalLogoLatar = setTimeout(pasangLogoLatarPratinjau, 120);
+    }
+    function pasangLogoLatarPratinjau() {
+      const area = document.getElementById('print-area');
+      if (!area) return;
+      area.querySelectorAll('.rapor-logo-layar, .rapor-bantu-layar').forEach(el => el.remove());
+      area.querySelectorAll('.rapor-sheet').forEach(sheet => { sheet.style.removeProperty('--rapor-tinggi-layar'); sheet.classList.remove('rapor-tinggi-layar'); });
+      area.querySelectorAll('.rapor-sheet img').forEach(img => {
+        if (!img.complete && !img.dataset.pantauLogoLatar) {
+          img.dataset.pantauLogoLatar = '1';
+          img.addEventListener('load', jadwalkanLogoLatarPratinjau, { once: true });
+        }
+      });
+      const pakaiLogo = !area.classList.contains('tanpa-logo-latar');
+      area.querySelectorAll('.rapor-sheet').forEach(sheet => {
+        const gaya = getComputedStyle(sheet);
+        const padKiri = parseFloat(gaya.paddingLeft) || 0;
+        const padKanan = parseFloat(gaya.paddingRight) || 0;
+        const padAtas = parseFloat(gaya.paddingTop) || 0;
+        const padBawah = parseFloat(gaya.paddingBottom) || 0;
+        const lebarIsi = sheet.clientWidth - padKiri - padKanan;
+        if (!(lebarIsi > 0) || !(sheet.clientHeight > 0)) return;
+        const tinggiHalaman = lebarIsi * 267 / 180;
+        // Tata letak bawaan: bagian C sampai tanda tangan mulai di lembar baru; beri garis "Halaman 2" seperti menu Atur Halaman Cetak.
+        const akhir = sheet.querySelector('.rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut)');
+        if (akhir) {
+          const garis = document.createElement('div');
+          garis.className = 'no-print rapor-bantu-layar rapor-pemisah-halaman my-6 border-t-2 border-dashed border-slate-300 text-center';
+          garis.innerHTML = '<span class="relative -top-2.5 bg-white px-2 text-[11px] font-semibold text-slate-500" style="font-family: Inter, Arial, sans-serif;">Halaman 2 (lembar baru saat dicetak)</span>';
+          akhir.before(garis);
+        }
+        // Awal setiap halaman cetak di lembar ini (garis pemisah ikut halaman berikutnya).
+        const awal = [...sheet.querySelectorAll('.rapor-halaman-atur:not(.rapor-halaman-atur-awal):not(.rapor-halaman-lanjut), .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut)')]
+          .map(el => (el.previousElementSibling && el.previousElementSibling.classList.contains('rapor-pemisah-halaman')) ? el.previousElementSibling : el);
+        const yDari = el => el.getBoundingClientRect().top - (sheet.getBoundingClientRect().top + sheet.clientTop);
+        // Setiap halaman: { mulai: tepi atas isi halaman, jumlah: berapa lembar kertas yang dipakai isinya }.
+        const halaman = [];
+        let mulai = padAtas;
+        const tutup = batasIsi => {
+          const tinggiIsi = Math.max(0, batasIsi - mulai);
+          const jumlah = Math.max(1, Math.ceil((tinggiIsi - 2) / tinggiHalaman));
+          halaman.push({ mulai, jumlah });
+          return jumlah * tinggiHalaman - tinggiIsi;
+        };
+        awal.forEach(el => {
+          // Isi halaman ini berakhir di awal halaman berikutnya; sisanya diisi ruang kosong agar tingginya pas.
+          const sisa = tutup(yDari(el));
+          if (sisa > 0.5) {
+            const pengisi = document.createElement('div');
+            pengisi.className = 'no-print rapor-bantu-layar';
+            pengisi.setAttribute('aria-hidden', 'true');
+            pengisi.style.height = `${Math.round(sisa)}px`;
+            el.before(pengisi);
+          }
+          mulai = yDari(el);
+        });
+        // Halaman terakhir: lembar layar dipanjangkan lewat variabel CSS khusus layar (tidak dipakai saat cetak).
+        const sisaAkhir = tutup(sheet.clientHeight - padBawah);
+        if (sisaAkhir > 0.5) {
+          sheet.style.setProperty('--rapor-tinggi-layar', `${Math.round(sheet.offsetHeight + sisaAkhir)}px`);
+          sheet.classList.add('rapor-tinggi-layar');
+        }
+        if (!pakaiLogo) return;
+        halaman.forEach(({ mulai: atasHalaman, jumlah }) => {
+          for (let j = 0; j < jumlah; j++) {
+            const logo = document.createElement('div');
+            logo.className = 'rapor-logo-layar no-print';
+            logo.setAttribute('aria-hidden', 'true');
+            logo.style.top = `${Math.round(atasHalaman + j * tinggiHalaman)}px`;
+            logo.style.height = `${Math.round(tinggiHalaman)}px`;
+            sheet.appendChild(logo);
+          }
+        });
+      });
+    }
+    window.addEventListener('resize', jadwalkanLogoLatarPratinjau);
 
     // Tata letak dari menu Atur Halaman Cetak: ukur setiap halaman laporan. Halaman yang berisi tabel nilai
     // dirapatkan / dikecilkan hurufnya bertahap (bila huruf "Otomatis") sampai muat. Halaman yang tetap tidak muat
