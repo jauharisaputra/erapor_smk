@@ -65,7 +65,7 @@ function isi(d, nis, halaman) {
     const div = document.createElement('div'); div.innerHTML = buildSingleRaporHtml(s, true, ${JSON.stringify(halaman)});
     const teks = div.textContent;
     return { lembar: div.querySelectorAll('.rapor-sheet').length, sampul: div.querySelectorAll('.rapor-sampul').length,
-      identitas: teks.includes('IDENTITAS PESERTA DIDIK'), nilai: teks.includes('A. NILAI AKADEMIK'), akhir: teks.includes('B. PRAKTIK KERJA LAPANGAN'),
+      identitas: teks.includes('IDENTITAS PESERTA DIDIK'), nilai: teks.includes('A. NILAI AKADEMIK'), pkl: teks.includes('B. PRAKTIK KERJA LAPANGAN'), akhir: teks.includes('C. EKSTRAKURIKULER'),
       ttd: teks.includes('Kepala Sekolah'), akhirAwal: div.querySelectorAll('.rapor-bagian-akhir-awal').length };
   })()`);
 }
@@ -74,11 +74,11 @@ async function tunggu(ms) { await sleep(ms); }
   const d = await device('ADMIN');
   await login(d, 'jauhari.saputra');
   const semua = isi(d, '1401', null);
-  check(semua.lembar === 3 && semua.sampul === 1 && semua.identitas && semua.nilai && semua.akhir && semua.akhirAwal === 0, `Kelas X tanpa pilihan: sampul + identitas + nilai + B..ttd (${JSON.stringify(semua)})`);
+  check(semua.lembar === 3 && semua.sampul === 1 && semua.identitas && semua.nilai && semua.pkl && semua.akhir && semua.akhirAwal === 0, `Kelas X tanpa pilihan: sampul + identitas + nilai + PKL + C..ttd (${JSON.stringify(semua)})`);
   const akhir = isi(d, '1401', { sampul: false, biodata: false, nilai: false, akhir: true });
-  check(akhir.lembar === 1 && !akhir.nilai && akhir.akhir && akhir.ttd && !akhir.identitas && akhir.akhirAwal === 1, `Hanya B..tanda tangan: 1 lembar tanpa halaman kosong (${JSON.stringify(akhir)})`);
+  check(akhir.lembar === 1 && !akhir.nilai && !akhir.pkl && akhir.akhir && akhir.ttd && !akhir.identitas && akhir.akhirAwal === 1, `Hanya C..tanda tangan: 1 lembar tanpa halaman kosong (${JSON.stringify(akhir)})`);
   const nilai = isi(d, '1320', { sampul: true, biodata: true, nilai: true, akhir: false });
-  check(nilai.lembar === 1 && nilai.nilai && !nilai.akhir && nilai.sampul === 0, `Kelas XI, hanya nilai: tanpa B dan tanpa sampul (${JSON.stringify(nilai)})`);
+  check(nilai.lembar === 1 && nilai.nilai && nilai.pkl && !nilai.akhir && nilai.sampul === 0, `Kelas XI, hanya nilai + PKL: tanpa C..E dan tanpa sampul (${JSON.stringify(nilai)})`);
   const sampul = isi(d, '1402', { sampul: true, biodata: false, nilai: false, akhir: false });
   check(sampul.lembar === 1 && sampul.sampul === 1, `Kelas X, hanya sampul (${JSON.stringify(sampul)})`);
   const kosong = isi(d, '1320', { sampul: true, biodata: true, nilai: false, akhir: false });
@@ -104,7 +104,7 @@ async function tunggu(ms) { await sleep(ms); }
   await tunggu(300);
   const paket = [...doc.querySelectorAll('#print-area .rapor-paket')];
   check(paket.length === 2, `Pratinjau berisi 2 paket siswa (${paket.length})`);
-  check(paket.every(p => p.querySelectorAll('.rapor-sheet').length === 1 && p.textContent.includes('B. PRAKTIK') && !p.textContent.includes('A. NILAI AKADEMIK')), 'Tiap paket hanya halaman B..tanda tangan');
+  check(paket.every(p => p.querySelectorAll('.rapor-sheet').length === 1 && p.textContent.includes('C. EKSTRAKURIKULER') && !p.textContent.includes('B. PRAKTIK') && !p.textContent.includes('A. NILAI AKADEMIK')), 'Tiap paket hanya halaman C..tanda tangan');
   check(paket[0].textContent.includes('ANDI') && paket[1].textContent.includes('CICI'), 'Urutan siswa mengikuti daftar kelas, BUDI dilewati');
   const aturan = doc.getElementById('aturan-halaman-rapor').textContent;
   check(/rapor-siswa-0/.test(aturan) && /rapor-siswa-1/.test(aturan) && /ANDI/.test(aturan) && /CICI/.test(aturan), 'Nama siswa tetap di kaki setiap halaman (halaman bernama per siswa)');

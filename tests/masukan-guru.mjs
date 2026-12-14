@@ -193,12 +193,12 @@ const pengajar = page => page.textContent('[data-pengajar-aktif]');
     const div = document.createElement('div'); div.innerHTML = buildSingleRaporHtml(s, false);
     const akhir = div.querySelector('.rapor-bagian-akhir');
     const css = [...document.querySelectorAll('style')].map(x => x.textContent).join('\n');
-    return { ada: !!akhir, teks: akhir?.textContent || '', diSheet: !!akhir?.closest('.rapor-sheet'), luar: div.querySelector('.rapor-sheet').textContent.split('B. PRAKTIK')[0],
+    return { ada: !!akhir, teks: akhir?.textContent || '', diSheet: !!akhir?.closest('.rapor-sheet'), luar: div.querySelector('.rapor-sheet').textContent.split('C. EKSTRAKURIKULER')[0],
       css: /\.rapor-bagian-akhir\s*\{[^}]*break-before:\s*page/.test(css) };
   });
-  check(hasil.ada && hasil.diSheet && ['B. PRAKTIK KERJA LAPANGAN', 'C. EKSTRAKURIKULER', 'D. KETIDAKHADIRAN', 'E. CATATAN WALI KELAS', 'Orang Tua/Wali', 'Kepala Sekolah'].every(x => hasil.teks.includes(x)), 'Cetak: bagian B sampai tanda tangan dalam satu blok');
-  check(!hasil.teks.includes('A. NILAI AKADEMIK') && hasil.luar.includes('A. NILAI AKADEMIK'), 'Cetak: nilai akademik (A) tetap di halaman sebelumnya');
-  check(hasil.css, 'Cetak: blok B mulai di halaman baru (break-before: page)');
+  check(hasil.ada && hasil.diSheet && !hasil.teks.includes('B. PRAKTIK') && ['C. EKSTRAKURIKULER', 'D. KETIDAKHADIRAN', 'E. CATATAN WALI KELAS', 'Orang Tua/Wali', 'Kepala Sekolah'].every(x => hasil.teks.includes(x)), 'Cetak: bagian C sampai tanda tangan dalam satu blok (halaman 2)');
+  check(!hasil.teks.includes('A. NILAI AKADEMIK') && hasil.luar.includes('A. NILAI AKADEMIK') && hasil.luar.includes('B. PRAKTIK KERJA LAPANGAN'), 'Cetak: nilai akademik (A) dan PKL (B) di halaman sebelumnya');
+  check(hasil.css, 'Cetak: blok C mulai di halaman baru (break-before: page)');
   await ctx.close();
 }
 process.exit(ok ? 0 : 1);
