@@ -79,7 +79,7 @@ const css = [...doc.querySelectorAll('style')].map(x => x.textContent).join('\n'
 check(/\.rapor-halaman-atur\s*\{\s*break-before:\s*page;/.test(css), 'CSS cetak: setiap halaman pilihan mulai di lembar baru');
 check(/\.rapor-blok-atur\s*\{\s*break-inside:\s*avoid;/.test(css), 'CSS cetak: C, D, E, tanda tangan tidak terpotong');
 check(/\.rapor-halaman-atur\.rapor-halaman-lanjut\s*\{\s*break-before:\s*auto;/.test(css), 'CSS cetak: halaman sesudah halaman yang melimpah boleh menyusul');
-check(/#print-area\.tanpa-logo-latar \.rapor-sheet::before\s*\{\s*display:\s*none/.test(css) && /:has\(#print-area\.tanpa-logo-latar \.rapor-sheet\) #watermark-rapor\s*\{\s*display:\s*none !important/.test(css), 'CSS: logo latar bisa dimatikan di layar dan cetak');
+check(/#print-area\.tanpa-logo-latar \.rapor-logo-layar\s*\{\s*display:\s*none/.test(css) && /:has\(#print-area\.tanpa-logo-latar \.rapor-sheet\) #watermark-rapor\s*\{\s*display:\s*none !important/.test(css), 'CSS: logo latar bisa dimatikan di layar dan cetak');
 
 ev(`navigate('cetak-rapor')`); await sleep(50);
 const area = () => doc.getElementById('print-area');
