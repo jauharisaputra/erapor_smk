@@ -174,5 +174,7 @@ check(ev(`JSON.stringify(aturCetakKelas('XI AKL'))`) === ev(`JSON.stringify(atur
 ev(`toggleAturHalamanPanel()`); ev(`aturCetakKembalikanBawaan()`); await sleep(20);
 check(!doc.querySelectorAll('#print-area .rapor-halaman-atur').length && !!doc.querySelector('#print-area .rapor-bagian-akhir') && !doc.getElementById('print-area').classList.contains('tanpa-logo-latar') && !doc.getElementById('atur-tombol-simpan').disabled, 'Kembalikan ke Bawaan: tata letak lama + logo, bisa disimpan');
 check(!doc.body.querySelector('[aria-hidden="true"][style*="-10000px"]'), 'Wadah ukur sementara dibersihkan');
+const catatan = doc.querySelector('[data-catatan-setelan-cetak]');
+check(!!catatan && catatan.classList.contains('no-print') && !doc.getElementById('print-area').contains(catatan) && /A4/.test(catatan.textContent) && /Skala Default \(100\)/.test(catatan.textContent) && /Setelan lainnya/.test(catatan.textContent), 'Catatan setelan cetak Chrome (A4, Skala Default, Setelan lainnya) tampil di Cetak Rapor, tidak ikut tercetak');
 console.log(ok ? 'SEMUA LULUS' : 'ADA YANG GAGAL');
 process.exit(ok ? 0 : 1);
