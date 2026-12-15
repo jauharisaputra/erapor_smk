@@ -77,3 +77,9 @@
 - Data akun saat muat dari Sheets tidak lagi ditimpa salinan lokal; kunci edit/hapus lokal dihapus dan tidak lagi disalin dari kunci lama bersama SMP. Mode tanpa Apps Script tetap menyimpan di browser.
 - Daftar Akun Guru menampilkan nama dari Sheets; bila menu lain menampilkan nama bergelar dari `NAMA_LENGKAP_GURU`, muncul catatan kuning "Gelar ini belum ada di database".
 - Uji: `node tests/akun-guru-sheets.mjs index.html` (node:vm, tanpa jsdom).
+
+## PKL Dikosongkan Tersimpan Utuh
+
+- Menu **Absensi, Ekskul & PKL** kini menampilkan keempat kolom PKL (Mitra, Lokasi, Lamanya, Keterangan) dan tombol **Kosongkan PKL**. Sebelumnya hanya Mitra dan Keterangan yang tampil, sehingga Lokasi dan Lamanya lama ikut tersimpan lagi (kasus Apriyanto XII TKJ: "Pemangkat", "6 Bulan" dari data contoh bawaan).
+- Kolom kosong disimpan sebagai "-" (konvensi tab Walas). Rapor mencetak PKL hanya bila Mitra terisi; tanpa Mitra, baris PKL dicetak strip semua.
+- Uji: `node tests/pkl-kosong-tersimpan.mjs index.html`.
