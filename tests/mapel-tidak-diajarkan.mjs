@@ -27,7 +27,7 @@ const siswa = [
 const n = (nis, mapel, nilai_akhir) => ({ nis, mapel, nilai_akhir, tp_tercapai: '', tp_bimbingan: '', deskripsi: '', komponen_json: '' });
 const db = {
   nilai: [n('200', KONS_TKJ, 48), n('201', KONS_TKJ, 45), n('200', 'Keamanan Jaringan', 85), n('201', 'Keamanan Jaringan', 88),
-    n('200', 'Matematika', 72), n('300', KONS_TKJ, 80), n('300', KODING, 81), n('100', SEJARAH, 77), n('100', 'Keamanan Jaringan', 80), n('100', DPK_TKJ, 84), n('300', 'Keamanan Jaringan', 86)],
+    n('200', 'Matematika', 72), n('300', KONS_TKJ, 80), n('300', 'Administrasi Infrastruktur Jaringan', 80), n('300', 'Administrasi Sistem Jaringan', 80), n('300', KODING, 81), n('100', SEJARAH, 77), n('100', 'Keamanan Jaringan', 80), n('100', DPK_TKJ, 84), n('300', 'Keamanan Jaringan', 86)],
   log: []
 };
 function gas(body) {
