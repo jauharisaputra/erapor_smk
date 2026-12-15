@@ -57,3 +57,8 @@
   diskalakan ke lebar isi lembar layar), garis "Halaman 2" untuk tata letak bawaan, dan satu `.rapor-logo-layar` di tengah setiap halaman.
   Semua tambahan `no-print`; tinggi lembar memakai variabel `--rapor-tinggi-layar` di `@media screen` saja.
 - Cetak tidak berubah: `#watermark-rapor` (position: fixed) tetap diulang Chrome di tengah setiap halaman.
+
+## Catatan setelan cetak Chrome di Cetak Rapor (15 Des 2026)
+- Bu Marry (Wakakur) mencetak halaman C sampai TTD sangat kecil di satu pita atas kertas A4. Penyebab: Skala di jendela cetak Chrome laptopnya kecil (Chrome mengingat setelan terakhir). Uji Chrome: skala 30% sama dengan foto; skala default normal. Aplikasi tidak salah.
+- Ditambahkan kotak catatan (no-print, di luar #print-area) di bawah tombol Cetak: kertas A4, halaman per lembar 1, margin Default, Skala Default (100), lewat Setelan lainnya; periksa Skala bila cetakan kecil.
+- Uji: tests/atur-halaman-cetak.mjs +1 cek (39 lulus); 15 file uji lulus. Cetak PDF XII MPLB tetap 2 halaman, catatan tidak ikut tercetak.
