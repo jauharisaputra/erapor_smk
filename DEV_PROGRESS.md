@@ -62,3 +62,10 @@
 - Bu Marry (Wakakur) mencetak halaman C sampai TTD sangat kecil di satu pita atas kertas A4. Penyebab: Skala di jendela cetak Chrome laptopnya kecil (Chrome mengingat setelan terakhir). Uji Chrome: skala 30% sama dengan foto; skala default normal. Aplikasi tidak salah.
 - Ditambahkan kotak catatan (no-print, di luar #print-area) di bawah tombol Cetak: kertas A4, halaman per lembar 1, margin Default, Skala Default (100), lewat Setelan lainnya; periksa Skala bila cetakan kecil.
 - Uji: tests/atur-halaman-cetak.mjs +1 cek (39 lulus); 15 file uji lulus. Cetak PDF XII MPLB tetap 2 halaman, catatan tidak ikut tercetak.
+
+## Konsentrasi Keahlian gabungan XII TKJ (15 Des 2026)
+- Permintaan guru XII TKJ: mapel Pak Dharma (Administrasi Infrastruktur Jaringan) dan Pak Sidiq (Administrasi Sistem Jaringan) digabung dengan Konsentrasi Keahlian TKJ jadi satu mapel di rapor. Cara hitung dipilih admin: rata-rata 3 nilai, bobot sama.
+- Aturan ada di `MAPEL_GABUNGAN_RAPOR_PER_KELAS` (mapel tujuan + mapel sumber dan bobot). `nilaiRaporSiswa` memberi nilai gabungan untuk mapel tujuan dan menyembunyikan mapel sumber lain, jadi rapor, Cetak Massal, leger, jumlah/peringkat dan catatan otomatis ikut.
+- NA gabungan = rata-rata berbobot NA sumber, dibulatkan; baru muncul bila semua sumber terisi. Deskripsi: bagian "Menunjukkan penguasaan yang baik dalam ..." dan "Perlu pendampingan lebih lanjut dalam ..." dari tiap sumber disatukan.
+- Input nilai, Progres, Nilai Belum Diisi dan Atur Guru Pengampu tetap per mapel sumber; halaman input menampilkan catatan bahwa mapel ini digabung di rapor. Nilai di Sheets tidak diubah.
+- Uji: `node tests/gabung-konsentrasi-xii-tkj.mjs index.html`.

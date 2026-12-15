@@ -848,6 +848,35 @@
       ]
     };
 
+    // Mapel gabungan di rapor per kelas (permintaan guru XII TKJ, 15 Des 2026).
+    // Guru tetap mengisi nilai di mapel sumber masing-masing (input nilai, progres, pengingat, atur pengampu
+    // tidak berubah). Rapor, leger, peringkat dan catatan wali kelas hanya memakai mapel tujuan dengan
+    // NA = rata-rata berbobot NA mapel sumber (dibulatkan) dan deskripsi capaian gabungan; mapel sumber
+    // lain tidak dicetak terpisah. NA tujuan baru muncul bila semua mapel sumber sudah terisi.
+    // Nilai di Google Sheets tidak diubah.
+    const MAPEL_GABUNGAN_RAPOR_PER_KELAS = {
+      "XII TKJ": [{
+        mapel: "Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)",
+        sumber: [
+          { mapel: "Konsentrasi Keahlian Teknik Komputer dan Jaringan (TKJ)", bobot: 1 },
+          { mapel: "Administrasi Infrastruktur Jaringan", bobot: 1 },
+          { mapel: "Administrasi Sistem Jaringan", bobot: 1 }
+        ]
+      }]
+    };
+
+    function aturanGabunganRapor(kelas) {
+      const kunci = String(kelas || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      return MAPEL_GABUNGAN_RAPOR_PER_KELAS[kunci] || [];
+    }
+
+    // Mapel sumber yang di rapor kelas ini sudah masuk ke mapel gabungan (bukan mapel tujuannya sendiri).
+    function mapelDigabungDiRapor(kelas, mapel) {
+      const aturan = aturanGabunganRapor(kelas);
+      if (aturan.some(a => a.mapel === mapel)) return null;
+      return aturan.find(a => a.sumber.some(x => x.mapel === mapel)) || null;
+    }
+
     function mapelDiajarkanDiKelas(kelas, mapel) {
       const kunci = String(kelas || '').trim().toUpperCase().replace(/\s+/g, ' ');
       return !(MAPEL_TIDAK_DIAJARKAN_PER_KELAS[kunci] || []).includes(mapel);
@@ -3147,6 +3176,58 @@
     // dan sama dengan NA yang disimpan guru dari halaman pengisian nilai. Tanpa Google Sheets (mode lokal)
     // nilai di browser tetap dipakai.
     function nilaiRaporSiswa(siswa, mapel) {
+      const aturan = aturanGabunganRapor(siswa?.kelas);
+      const gabung = aturan.find(a => a.mapel === mapel);
+      if (gabung) return nilaiGabunganRapor(siswa, gabung);
+      if (mapelDigabungDiRapor(siswa?.kelas, mapel)) return undefined;
+      return nilaiRaporSiswaTunggal(siswa, mapel);
+    }
+
+    // NA gabungan = rata-rata berbobot NA mapel sumber, dibulatkan. Bila ada mapel sumber yang belum terisi,
+    // NA 0 (tidak dicetak, leger "-") dan daftar mapel yang kurang ada di gabunganBelumLengkap.
+    function nilaiGabunganRapor(siswa, aturan) {
+      const bagian = aturan.sumber.map(x => ({ ...x, data: nilaiRaporSiswaTunggal(siswa, x.mapel) }));
+      const terisi = bagian.filter(b => nilaiAkhirTerisi(b.data?.nilai));
+      if (!terisi.length) return undefined;
+      const belum = bagian.filter(b => !nilaiAkhirTerisi(b.data?.nilai)).map(b => b.mapel);
+      const totalBobot = bagian.reduce((t, b) => t + b.bobot, 0);
+      const nilai = belum.length ? 0
+        : Math.round(bagian.reduce((t, b) => t + Number(b.data.nilai) * b.bobot, 0) / totalBobot);
+      return {
+        nilai,
+        deskripsi: gabungDeskripsiRapor(terisi.map(b => b.data.deskripsi)),
+        tercapai: [],
+        perluBimbingan: [],
+        gabunganDari: bagian.map(b => ({ mapel: b.mapel, bobot: b.bobot, nilai: Number(b.data?.nilai) || 0 })),
+        gabunganBelumLengkap: belum
+      };
+    }
+
+    // Deskripsi bawaan aplikasi berbentuk "Menunjukkan penguasaan yang baik dalam A. Perlu pendampingan
+    // lebih lanjut dalam B." Bagian yang sama dari tiap mapel sumber disatukan; teks bebas ditambahkan di belakang.
+    function gabungDeskripsiRapor(daftar) {
+      const AWAL_BAIK = 'Menunjukkan penguasaan yang baik dalam';
+      const AWAL_BIMBING = 'Perlu pendampingan lebih lanjut dalam';
+      const baik = [], bimbing = [], lain = [];
+      const rapikan = teks => teks.trim().replace(/[.\s]+$/, '').trim();
+      const tambah = (daftarTujuan, teks) => { const t = rapikan(teks); if (t && !daftarTujuan.includes(t)) daftarTujuan.push(t); };
+      for (const isi of daftar) {
+        const teks = String(isi ?? '').trim();
+        if (!teks || teks === '-') continue;
+        const posBimbing = teks.indexOf(AWAL_BIMBING);
+        const depan = (posBimbing >= 0 ? teks.slice(0, posBimbing) : teks).trim();
+        if (posBimbing >= 0) tambah(bimbing, teks.slice(posBimbing + AWAL_BIMBING.length));
+        if (depan.startsWith(AWAL_BAIK)) tambah(baik, depan.slice(AWAL_BAIK.length));
+        else if (depan) tambah(lain, depan);
+      }
+      return [
+        baik.length ? `${AWAL_BAIK} ${baik.join(', ')}.` : '',
+        bimbing.length ? `${AWAL_BIMBING} ${bimbing.join(', ')}.` : '',
+        ...lain.map(t => `${t}.`)
+      ].filter(Boolean).join(' ');
+    }
+
+    function nilaiRaporSiswaTunggal(siswa, mapel) {
       const lokal = siswa.nilaiMapel?.[mapel];
       if (!nilaiResmiTinjauan.has(siswa)) return lokal;
       const resmi = nilaiResmiUntukTinjau(siswa, mapel);
@@ -3337,6 +3418,19 @@
       const atur = aturanPengampu(kelas, mapel);
       if (atur) return akunDariAturan(atur);
       return pengampuMenurutAmpu(kelas, mapel);
+    }
+
+    // Catatan di halaman input nilai: mapel ini di rapor kelas ini dicetak sebagai satu mapel gabungan.
+    function htmlCatatanGabunganRapor(kelas, mapel) {
+      const aturan = aturanGabunganRapor(kelas).find(a => a.mapel === mapel || a.sumber.some(x => x.mapel === mapel));
+      if (!aturan) return '';
+      const nama = m => teksHtml(namaTampilMapel(m, kelas));
+      const bobot = aturan.sumber.map(x => x.bobot);
+      const caraHitung = bobot.every(b => b === bobot[0]) ? 'rata-rata' : `rata-rata berbobot ${bobot.join(':')}`;
+      return `<p class="mx-4 mb-2 px-3 py-2 rounded-lg border border-sky-200 bg-sky-50 text-xs text-sky-900" data-catatan-gabungan-rapor>
+          Di rapor ${teksHtml(kelas)}, nilai ${aturan.sumber.map(x => `<b>${nama(x.mapel)}</b>`).join(', ')} dicetak sebagai satu mapel
+          <b>${nama(aturan.mapel)}</b> (${caraHitung} nilai akhir, deskripsi digabung). Tetap isi dan simpan nilai mapel ini seperti biasa.
+        </p>`;
     }
 
     function htmlPengajarAktif(kelas, mapel) {
@@ -3607,6 +3701,7 @@
               </div>
             </div>
             <p class="px-4 pb-2 text-xs text-slate-600">Rentang nilai akhir ${batas.kategori} ${batas.minimum}–${batas.maksimum}. Nilai di luar rentang perlu diperbaiki sebelum dikirim.</p>
+            ${htmlCatatanGabunganRapor(selectedKelas, mapelAktif)}
             <div class="mx-4 mb-4 p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-[220px]">
                 <p class="text-xs font-bold text-emerald-900">Impor Nilai melalui Excel</p>
