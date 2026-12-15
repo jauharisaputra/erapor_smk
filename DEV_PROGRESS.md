@@ -69,3 +69,11 @@
 - NA gabungan = rata-rata berbobot NA sumber, dibulatkan; baru muncul bila semua sumber terisi. Deskripsi: bagian "Menunjukkan penguasaan yang baik dalam ..." dan "Perlu pendampingan lebih lanjut dalam ..." dari tiap sumber disatukan.
 - Input nilai, Progres, Nilai Belum Diisi dan Atur Guru Pengampu tetap per mapel sumber; halaman input menampilkan catatan bahwa mapel ini digabung di rapor. Nilai di Sheets tidak diubah.
 - Uji: `node tests/gabung-konsentrasi-xii-tkj.mjs index.html`.
+
+## Akun Guru tersimpan ke Google Sheets (15 Des 2026)
+- Kasus: Akun Guru menampilkan walas XII TKJ "Reweni, S.Pd", rapor mencetak "Reweni". Sebab: (1) daftar Akun Guru memakai `namaTampilGuru` (peta `NAMA_LENGKAP_GURU`, gelar hanya di tampilan) sedangkan cetak rapor memakai nama di Sheets; (2) Edit akun menyimpan dulu ke localStorage (`erapor_smk_edited_users_v1`), lalu `updateUser`, cadangan `addUser` dan galat ditelan; selalu muncul "berhasil", dan salinan lokal menimpa data Sheets setiap muat.
+- Sekarang: Simpan Perubahan mengirim `updateUser` (cadangan `addUser` hanya bila username tidak berubah), lalu memuat ulang dari Sheets dan membandingkan baris akun (nama, role, ampu; password bila dikirim server). Hasil: "Tersimpan ke Google Sheets" + nama di database, atau "BELUM tersimpan" + alasannya (nama di Sheets, baris ganda, pesan server), modal tetap terbuka.
+- Hapus akun juga dicek ulang ke Sheets; gagal tidak lagi disembunyikan di browser.
+- Data akun saat muat dari Sheets tidak lagi ditimpa salinan lokal; kunci edit/hapus lokal dihapus dan tidak lagi disalin dari kunci lama bersama SMP. Mode tanpa Apps Script tetap menyimpan di browser.
+- Daftar Akun Guru menampilkan nama dari Sheets; bila menu lain menampilkan nama bergelar dari `NAMA_LENGKAP_GURU`, muncul catatan kuning "Gelar ini belum ada di database".
+- Uji: `node tests/akun-guru-sheets.mjs index.html` (node:vm, tanpa jsdom).
