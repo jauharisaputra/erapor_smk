@@ -15,7 +15,7 @@ const siswa = [
   { nis: '1320', nisn: '3', nama: 'CICI', kelas: 'XI AKL', jurusan: 'Akuntansi dan Keuangan Lembaga', status: '' },
 ];
 const walas = siswa.map(s => ({ nis: s.nis, sakit: 1, izin: 0, alpa: 0, ekskul_nama: '-', ekskul_ket: '-', ekskul_json: '', catatan: 'Catatan ' + s.nama }));
-const nilai = siswa.map(s => ({ nis: s.nis, mapel: 'Matematika', nilai_akhir: '80', tp_tercapai: '', tp_bimbingan: '', deskripsi: 'Baik' }));
+const nilai = siswa.flatMap(s => ['Matematika', 'Bahasa Inggris'].map(mapel => ({ nis: s.nis, mapel, nilai_akhir: '80', tp_tercapai: '', tp_bimbingan: '', deskripsi: 'Baik' })));
 
 function buatServer(tpAwal = []) {
   const srv = { log: [], tp: structuredClone(tpAwal) };
@@ -141,6 +141,24 @@ check(!tabel().style.fontSize && !tabel().classList.contains('rapor-tabel-rapat'
 ev(`aturCetakUbahHuruf('otomatis')`); await sleep(10);
 check(tabel().style.fontSize === '11px' && doc.getElementById('peringatan-tata-letak').classList.contains('hidden'), 'Huruf Otomatis lagi: muat setelah dikecilkan');
 
+// Nilai lanjut ke lembar baru mulai mapel tertentu (masukan Bu Nursella: B nomor 3 dan 4 ke lembar 2, semua rapor sama)
+check(/\.rapor-tabel-akademik \.rapor-putus-lembar\s*\{\s*break-before:\s*page;/.test(css), 'CSS cetak: tempat pindah lembar di tabel nilai mulai di lembar baru');
+const pilihPutus = () => panel().querySelector('[data-atur-putus]');
+check(!!pilihPutus() && pilihPutus().value === '' && /Otomatis/.test(pilihPutus().options[0].textContent), 'Panel: pilihan Nilai lanjut ke lembar baru, bawaan Otomatis');
+const opsiPutus = JSON.parse(ev(`JSON.stringify(pilihanPutusAturCetak('XII TKJ'))`));
+check(opsiPutus.length === 1 && opsiPutus[0].mapel === 'Bahasa Inggris' && /^B nomor 2: Bahasa Inggris$/.test(opsiPutus[0].label), `Pilihan mapel bernomor seperti di rapor, tanpa mapel pertama tabel (${opsiPutus.map(p => p.label)})`);
+check(!area().querySelector('.rapor-putus-lembar'), 'Otomatis: tidak ada tempat pindah lembar tetap');
+const simpanSebelumPutus = ev(`JSON.stringify(aturCetakKelas('XII TKJ'))`);
+pilihPutus().value = 'Bahasa Inggris'; pilihPutus().dispatchEvent(new win.Event('change')); await sleep(20);
+let putusEl = [...area().querySelectorAll('.rapor-putus-lembar')];
+check(putusEl.length === 1 && putusEl[0].tagName === 'TR' && /Bahasa Inggris/.test(putusEl[0].textContent) && ev(`aturCetakKelas('XII TKJ').putus`) === 'Bahasa Inggris', 'Pilih Bahasa Inggris: baris Bahasa Inggris mulai lembar baru saat dicetak');
+check(pilihPutus().value === 'Bahasa Inggris' && /Semua rapor kelas ini pindah ke lembar baru tepat sebelum mapel ini/.test(panel().textContent) && !doc.getElementById('atur-tombol-simpan').disabled, 'Panel menampilkan pilihan dan tombol simpan aktif');
+ev(`aturCetakUbahPutus('Matematika')`); await sleep(20);
+check(!area().querySelector('.rapor-putus-lembar'), 'Mapel pertama tabel tidak pernah dipindah sendirian ke lembar baru');
+ev(`aturCetakUbahPutus('Pendidikan Agama dan Budi Pekerti')`); await sleep(20);
+check(!area().querySelector('.rapor-putus-lembar') && pilihPutus().value === 'Pendidikan Agama dan Budi Pekerti', 'Mapel yang tidak ada di rapor: tidak ada tempat pindah, pilihan tetap terlihat');
+ev(`aturCetakUbahPutus('')`); await sleep(20);
+check(!area().querySelector('.rapor-putus-lembar') && ev(`JSON.stringify(aturCetakKelas('XII TKJ'))`) === simpanSebelumPutus, 'Kembali Otomatis: sama seperti sebelumnya');
 // Logo latar
 ev(`aturCetakUbahLogo(false)`); await sleep(10);
 check(area().classList.contains('tanpa-logo-latar') && !panel().querySelector('[data-atur-logo]').checked, 'Logo latar dimatikan');
