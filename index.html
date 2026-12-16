@@ -136,6 +136,11 @@
         break-inside: avoid;
         page-break-inside: avoid;
       }
+      /* Atur Halaman Cetak: tabel nilai lanjut ke lembar baru mulai mapel yang dipilih guru (judul tabel diulang). */
+      .rapor-tabel-akademik .rapor-putus-lembar {
+        break-before: page;
+        page-break-before: always;
+      }
       @page { size: A4 portrait; margin: 1.5cm; }
     }
   </style>
@@ -7004,11 +7009,20 @@
         pilihan: [...struktur.pilihan, ...struktur.muatanLokal].filter(m => isNilaiMapelTerisi(nilaiRaporSiswa(s, m)))
       };
       const ringkasanNilai = hitungRingkasNilai(s, { hanyaNilaiRapor: true });
-      const renderRows = (list, startNo) => list.map((mapel, i) => {
+      // Menu Atur Halaman Cetak: tabel nilai lanjut ke lembar baru mulai mapel ini (tidak berlaku untuk baris pertama tabel).
+      const mapelPutusLembar = aturCetakKelas(s.kelas).putus || '';
+      let adaBarisNilai = false;
+      const putusDi = mapel => {
+        const putus = !!mapelPutusLembar && adaBarisNilai && mapel === mapelPutusLembar;
+        adaBarisNilai = true;
+        return putus;
+      };
+      const renderRows = (list, startNo, cekPutus = true) => list.map((mapel, i) => {
         const data = nilaiRaporSiswa(s, mapel);
         const masalah = masalahBatasNilai(data.nilai, batasNilaiMapel(s.kelas, mapel, s.jurusan));
+        const putus = cekPutus && putusDi(mapel);
         return `
-          <tr>
+          <tr${putus ? ' class="rapor-putus-lembar"' : ''}>
             <td class="border border-black px-1 py-1 text-center">${startNo + i}</td>
             <td class="border border-black px-2 py-1 break-words">${teksHtml(namaTampilMapel(mapel, s.kelas))}</td>
             <td class="border border-black px-1 py-1 text-center font-bold break-words">${masalah || data.nilai}</td>
@@ -7018,12 +7032,14 @@
       }).join('');
       const renderKelompok = (judul, mapel) => {
         if (!mapel.length) return '';
+        // Bila mapel pertama kelompok dipilih sebagai awal lembar baru, judul kelompok ikut pindah bersamanya.
+        const putusAwal = putusDi(mapel[0]);
         return `
-          <tbody class="rapor-awal-kelompok">
+          <tbody class="rapor-awal-kelompok${putusAwal ? ' rapor-putus-lembar' : ''}">
             <tr class="rapor-judul-kelompok">
               <td colspan="4" class="border border-black px-2 py-1 font-bold bg-gray-50">${judul}</td>
             </tr>
-            ${renderRows(mapel.slice(0, 1), 1)}
+            ${renderRows(mapel.slice(0, 1), 1, false)}
           </tbody>
           ${mapel.length > 1 ? `<tbody>${renderRows(mapel.slice(1), 2)}</tbody>` : ''}
         `;
@@ -7964,7 +7980,7 @@ ${htmlCatatan}
     let pesanAturCetak = '';
 
     function aturCetakBawaan() {
-      return { halaman: { ...PRESET_ATUR_CETAK[0].halaman }, jumlah: 2, huruf: 'otomatis', logo: true };
+      return { halaman: { ...PRESET_ATUR_CETAK[0].halaman }, jumlah: 2, huruf: 'otomatis', logo: true, putus: '' };
     }
 
     function normalAturCetak(data) {
@@ -7977,7 +7993,8 @@ ${htmlCatatan}
       }
       const maks = Math.max(...Object.values(halaman));
       const jumlah = Math.min(MAKS_HALAMAN_LAPORAN, Math.max(maks, Number(data.jumlah) || maks));
-      return { halaman, jumlah, huruf: data.huruf === 'normal' ? 'normal' : 'otomatis', logo: data.logo !== false };
+      const putus = typeof data.putus === 'string' ? data.putus.trim().slice(0, 200) : '';
+      return { halaman, jumlah, huruf: data.huruf === 'normal' ? 'normal' : 'otomatis', logo: data.logo !== false, putus };
     }
 
     function bacaCacheAturCetak() {
@@ -8038,7 +8055,7 @@ ${htmlCatatan}
 
     // Tata letak bawaan memakai jalur cetak lama (tanpa perubahan): A + B halaman 1, C..TTD halaman 2, huruf otomatis.
     function aturCetakTataLetakBawaan(cfg) {
-      return samaHalamanAturCetak(cfg.halaman, PRESET_ATUR_CETAK[0].halaman) && cfg.huruf === 'otomatis';
+      return samaHalamanAturCetak(cfg.halaman, PRESET_ATUR_CETAK[0].halaman) && cfg.huruf === 'otomatis' && !cfg.putus;
     }
 
     function presetAturCetak(cfg) {
@@ -8059,7 +8076,7 @@ ${htmlCatatan}
       if (!sementara) return false;
       const simpan = aturCetakTersimpan.get(kelas) || aturCetakBawaan();
       return !(samaHalamanAturCetak(sementara.halaman, simpan.halaman) && sementara.jumlah === simpan.jumlah
-        && sementara.huruf === simpan.huruf && sementara.logo === simpan.logo);
+        && sementara.huruf === simpan.huruf && sementara.logo === simpan.logo && (sementara.putus || '') === (simpan.putus || ''));
     }
 
     function statusAturCetak(kelas) {
@@ -8113,6 +8130,32 @@ ${htmlCatatan}
 
     function aturCetakUbahLogo(pakai) {
       ubahAturCetak(cfg => { cfg.logo = !!pakai; });
+    }
+
+    function aturCetakUbahPutus(mapel) {
+      ubahAturCetak(cfg => { cfg.putus = String(mapel || ''); });
+    }
+
+    // Pilihan "Nilai lanjut ke lembar baru mulai": semua mapel tabel nilai kelas ini sesuai urutan rapor,
+    // kecuali mapel pertama tabel (judul tabel tidak boleh tertinggal sendirian).
+    // Nomor mengikuti mapel yang sudah ada nilainya di kelas ini, sama seperti nomor di rapor.
+    function pilihanPutusAturCetak(kelas) {
+      const siswaKelas = db.siswa.filter(x => x.kelas === kelas);
+      const struktur = getStrukturKurikulumSmk(kelas, siswaKelas[0]?.jurusan || '');
+      const adaNilai = m => siswaKelas.some(x => { const n = Number((nilaiRaporSiswa(x, m) || {}).nilai); return Number.isFinite(n) && n > 0; });
+      const kelompok = [
+        ['A', struktur.umum || []],
+        ['B', struktur.kejuruan || []],
+        ['C', [...(struktur.pilihan || []), ...(struktur.muatanLokal || [])]]
+      ];
+      // Kelas yang belum punya nilai sama sekali: tampilkan semua mapel kurikulum.
+      const adaYangDinilai = kelompok.some(([, daftar]) => daftar.some(adaNilai));
+      if (adaYangDinilai) kelompok.forEach(k => { k[1] = k[1].filter(adaNilai); });
+      const hasil = [];
+      for (const [huruf, daftar] of kelompok) {
+        daftar.forEach((mapel, i) => hasil.push({ mapel, label: `${huruf} nomor ${i + 1}: ${namaTampilMapel(mapel, kelas)}` }));
+      }
+      return hasil.slice(1);
     }
 
     function aturCetakKembalikanBawaan() {
@@ -8218,6 +8261,19 @@ ${htmlCatatan}
                   <option value="normal" ${cfg.huruf === 'normal' ? 'selected' : ''}>Normal (ukuran tetap)</option>
                 </select>
                 <span class="block mt-1 text-[11px] text-slate-500">${cfg.huruf === 'normal' ? 'Huruf tidak dikecilkan. Bila tabel tidak muat, sisanya pindah ke lembar berikutnya.' : 'Huruf dikecilkan sedikit demi sedikit (paling kecil 10px) bila halaman tidak muat.'}</span>
+              </label>
+              <label class="block text-xs">
+                <span class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Nilai lanjut ke lembar baru mulai</span>
+                <select data-atur-putus onchange="aturCetakUbahPutus(this.value)" class="w-full px-2 py-1.5 border rounded bg-white">
+                  <option value="" ${cfg.putus ? '' : 'selected'}>Otomatis (ikut sisa ruang lembar)</option>
+                  ${(() => {
+                    const daftar = pilihanPutusAturCetak(selectedKelas);
+                    const ada = daftar.some(p => p.mapel === cfg.putus);
+                    return (cfg.putus && !ada ? `<option value="${teksHtml(cfg.putus)}" selected>${teksHtml(cfg.putus)}</option>` : '')
+                      + daftar.map(p => `<option value="${teksHtml(p.mapel)}" ${p.mapel === cfg.putus ? 'selected' : ''}>${teksHtml(p.label)}</option>`).join('');
+                  })()}
+                </select>
+                <span class="block mt-1 text-[11px] text-slate-500">${cfg.putus ? 'Semua rapor kelas ini pindah ke lembar baru tepat sebelum mapel ini, jadi setiap rapor sama. Nomor mengikuti urutan rapor; mapel yang belum dinilai tidak dicetak.' : 'Tabel nilai pindah ke lembar berikutnya bila lembar sudah penuh, jadi tempat pindahnya bisa berbeda antar siswa.'}</span>
               </label>
               <label class="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 cursor-pointer">
                 <input type="checkbox" data-atur-logo ${cfg.logo ? 'checked' : ''} onchange="aturCetakUbahLogo(this.checked)">
@@ -8577,7 +8633,7 @@ ${htmlCatatan}
           akhir.before(garis);
         }
         // Awal setiap halaman cetak di lembar ini (garis pemisah ikut halaman berikutnya).
-        const awal = [...sheet.querySelectorAll('.rapor-halaman-atur:not(.rapor-halaman-atur-awal), .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut)')]
+        const awal = [...sheet.querySelectorAll('.rapor-halaman-atur:not(.rapor-halaman-atur-awal), .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut), .rapor-tabel-akademik .rapor-putus-lembar')]
           .map(el => (el.previousElementSibling && el.previousElementSibling.classList.contains('rapor-pemisah-halaman')) ? el.previousElementSibling : el);
         const yDari = el => el.getBoundingClientRect().top - (sheet.getBoundingClientRect().top + sheet.clientTop);
         // Setiap halaman: { mulai: tepi atas isi halaman, jumlah: berapa lembar kertas yang dipakai isinya }.
@@ -8592,7 +8648,20 @@ ${htmlCatatan}
         awal.forEach(el => {
           // Isi halaman ini berakhir di awal halaman berikutnya; sisanya diisi ruang kosong agar tingginya pas.
           const sisa = tutup(yDari(el));
-          if (sisa > 0.5) {
+          if (el.classList.contains('rapor-putus-lembar')) {
+            // Tempat pindah lembar di dalam tabel nilai: pengisi berupa baris tabel tanpa garis, dengan tanda lembar baru.
+            const baris = document.createElement('tr');
+            baris.className = 'no-print rapor-bantu-layar';
+            baris.innerHTML = `<td colspan="4" style="height:${Math.max(28, Math.round(sisa))}px;padding:0;border:0;vertical-align:bottom;"><div class="border-t-2 border-dashed border-slate-300 text-center mb-3"><span class="relative -top-2.5 bg-white px-2 text-[11px] font-semibold text-slate-500" style="font-family: Inter, Arial, sans-serif;">Nilai lanjut di lembar baru saat dicetak</span></div></td>`;
+            if (el.tagName === 'TBODY') {
+              const tb = document.createElement('tbody');
+              tb.className = 'no-print rapor-bantu-layar';
+              tb.appendChild(baris);
+              el.before(tb);
+            } else {
+              el.before(baris);
+            }
+          } else if (sisa > 0.5) {
             const pengisi = document.createElement('div');
             pengisi.className = 'no-print rapor-bantu-layar';
             pengisi.setAttribute('aria-hidden', 'true');
@@ -8635,7 +8704,16 @@ ${htmlCatatan}
       const kelompokSalinan = [...salinan.querySelectorAll('.rapor-halaman-atur')];
       const tidakMuat = [];
       kelompokSalinan.forEach((g, i) => {
-        const tinggi = () => g.getBoundingClientRect().height;
+        // Bila guru memilih tempat pindah lembar di tabel nilai, halaman ini dipakai dua lembar:
+        // yang diukur adalah bagian sebelum dan sesudah tempat pindah (judul tabel diulang di lembar kedua).
+        const putusG = g.querySelector('.rapor-putus-lembar');
+        const tinggi = () => {
+          const kotak = g.getBoundingClientRect();
+          if (!putusG) return kotak.height;
+          const y = putusG.getBoundingClientRect().top;
+          const kepala = g.querySelector('.rapor-tabel-akademik thead')?.getBoundingClientRect().height || 0;
+          return Math.max(y - kotak.top, kotak.bottom - y + kepala);
+        };
         const tabelG = g.querySelector('.rapor-tabel-akademik');
         let muat;
         if (tabelG) {
