@@ -78,7 +78,7 @@ let { win, doc, ev } = await buka(srv, 'walasxii');
 const css = [...doc.querySelectorAll('style')].map(x => x.textContent).join('\n');
 check(/\.rapor-halaman-atur\s*\{\s*break-before:\s*page;/.test(css), 'CSS cetak: setiap halaman pilihan mulai di lembar baru');
 check(/\.rapor-blok-atur\s*\{\s*break-inside:\s*avoid;/.test(css), 'CSS cetak: C, D, E, tanda tangan tidak terpotong');
-check(/\.rapor-halaman-atur\.rapor-halaman-lanjut\s*\{\s*break-before:\s*auto;/.test(css), 'CSS cetak: halaman sesudah halaman yang melimpah boleh menyusul');
+check(!/rapor-halaman-lanjut/.test(css), 'CSS cetak: tidak ada pengecualian, halaman sesudah halaman yang melimpah tetap mulai di lembar baru');
 check(/#print-area\.tanpa-logo-latar \.rapor-logo-layar\s*\{\s*display:\s*none/.test(css) && /:has\(#print-area\.tanpa-logo-latar \.rapor-sheet\) #watermark-rapor\s*\{\s*display:\s*none !important/.test(css), 'CSS: logo latar bisa dimatikan di layar dan cetak');
 
 ev(`navigate('cetak-rapor')`); await sleep(50);
@@ -124,9 +124,17 @@ win.__tinggiHal = { 1: 2000 }; ev(`updatePreviewRapor('1402')`); await sleep(10)
 const per = doc.getElementById('peringatan-tata-letak');
 check(!per.classList.contains('hidden') && /Halaman 1 tidak muat/.test(per.textContent) && /tanpa terpotong/.test(per.textContent) && !tabel().style.fontSize, 'Tidak muat walau dikecilkan: huruf normal kembali dan ada peringatan');
 
-// Nilai sendiri, halaman 1 melimpah: halaman 2 menyusul di bawahnya
+// Satu halaman melimpah: tidak ada halaman sesudahnya, peringatan tidak menyebut lembar baru
+const teksPer = () => doc.getElementById('peringatan-tata-letak').textContent;
+check(!/halaman sesudahnya/.test(teksPer()), 'Satu halaman melimpah: peringatan tidak menyebut halaman sesudahnya');
+
+// Nilai sendiri, halaman 1 melimpah: halaman 2 tetap mulai di lembar baru (masukan Bu Nursella)
 ev(`aturCetakPilihPreset('nilai-sendiri')`); win.__tinggiHal = { 1: 2000, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
-check(grup()[1].classList.contains('rapor-halaman-lanjut') && /Halaman 1 tidak muat/.test(per.textContent), 'Halaman 1 melimpah: halaman 2 menyusul (tidak terpotong) dan diberi peringatan');
+check(!grup()[1].classList.contains('rapor-halaman-atur-awal') && !grup()[1].className.includes('lanjut') && /Halaman 1 tidak muat/.test(teksPer()) && /halaman sesudahnya tetap mulai di lembar baru/.test(teksPer()), 'Halaman 1 melimpah: halaman 2 tetap mulai di lembar baru, peringatan menjelaskannya');
+// Atur sendiri seperti Bu Nursella: A di halaman 1, B..TTD di halaman 3 (halaman 2 kosong), huruf normal
+ev(`aturCetakUbahJumlah(3)`); for (const k of ['B','C','D','E','T']) ev(`aturCetakUbahBagian('${k}', 3)`); ev(`aturCetakUbahHuruf('normal')`); win.__tinggiHal = { 1: 1300, 3: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
+check(grup().length === 2 && grup()[1].dataset.halaman === '3' && !grup()[1].classList.contains('rapor-halaman-atur-awal') && /B\. PRAKTIK/.test(grup()[1].textContent) && /halaman sesudahnya tetap mulai di lembar baru/.test(teksPer()), 'A di halaman 1 melimpah: B..TTD (halaman 3) tetap mulai di lembar baru');
+ev(`aturCetakPilihPreset('nilai-sendiri')`); ev(`aturCetakUbahHuruf('otomatis')`); win.__tinggiHal = { 1: 2000, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
 // Huruf normal: tidak dikecilkan
 win.__tinggiHal = { 1: 1150, 2: 400 }; ev(`aturCetakUbahHuruf('normal')`); await sleep(10);
 check(!tabel().style.fontSize && !tabel().classList.contains('rapor-tabel-rapat') && /Halaman 1 tidak muat/.test(doc.getElementById('peringatan-tata-letak').textContent), 'Huruf Normal: tabel tidak dikecilkan, sisanya berlanjut dengan peringatan');

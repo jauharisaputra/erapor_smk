@@ -122,14 +122,13 @@
         break-before: auto;
         page-break-before: auto;
       }
-      /* Menu Atur Halaman Cetak: setiap kelompok halaman mulai di lembar baru; tiap bagian (C, D, E, tanda tangan)
-         tidak pernah terpotong di tengah. Bila satu kelompok tidak muat, kelompok berikutnya menyusul di bawahnya. */
+      /* Menu Atur Halaman Cetak: setiap kelompok halaman selalu mulai di lembar baru, juga bila halaman sebelumnya
+         melimpah ke lembar berikutnya; tiap bagian (C, D, E, tanda tangan) tidak pernah terpotong di tengah. */
       .rapor-halaman-atur {
         break-before: page;
         page-break-before: always;
       }
-      .rapor-halaman-atur.rapor-halaman-atur-awal,
-      .rapor-halaman-atur.rapor-halaman-lanjut {
+      .rapor-halaman-atur.rapor-halaman-atur-awal {
         break-before: auto;
         page-break-before: auto;
       }
@@ -8578,7 +8577,7 @@ ${htmlCatatan}
           akhir.before(garis);
         }
         // Awal setiap halaman cetak di lembar ini (garis pemisah ikut halaman berikutnya).
-        const awal = [...sheet.querySelectorAll('.rapor-halaman-atur:not(.rapor-halaman-atur-awal):not(.rapor-halaman-lanjut), .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut)')]
+        const awal = [...sheet.querySelectorAll('.rapor-halaman-atur:not(.rapor-halaman-atur-awal), .rapor-bagian-akhir:not(.rapor-bagian-akhir-awal):not(.rapor-bagian-akhir-lanjut)')]
           .map(el => (el.previousElementSibling && el.previousElementSibling.classList.contains('rapor-pemisah-halaman')) ? el.previousElementSibling : el);
         const yDari = el => el.getBoundingClientRect().top - (sheet.getBoundingClientRect().top + sheet.clientTop);
         // Setiap halaman: { mulai: tepi atas isi halaman, jumlah: berapa lembar kertas yang dipakai isinya }.
@@ -8625,14 +8624,13 @@ ${htmlCatatan}
 
     // Tata letak dari menu Atur Halaman Cetak: ukur setiap halaman laporan. Halaman yang berisi tabel nilai
     // dirapatkan / dikecilkan hurufnya bertahap (bila huruf "Otomatis") sampai muat. Halaman yang tetap tidak muat
-    // dibiarkan berlanjut ke lembar berikutnya (bagian tidak terpotong), dan halaman sesudahnya menyusul di bawahnya
-    // agar tidak ada lembar yang hampir kosong. Guru diberi tahu lewat peringatan di atas pratinjau.
+    // dibiarkan berlanjut ke lembar berikutnya (bagian tidak terpotong). Halaman sesudahnya tetap mulai di lembar baru,
+    // sesuai pilihan guru (masukan Bu Nursella, 16 Des 2026). Guru diberi tahu lewat peringatan di atas pratinjau.
     function ukurHalamanAturRapor(sheet, salinSheet, batas) {
       const kelompok = [...sheet.querySelectorAll('.rapor-halaman-atur')];
       const tabel = sheet.querySelector('.rapor-tabel-akademik');
       const cfg = aturCetakKelas(sheet.dataset.kelasSiswa || selectedKelas);
       if (tabel) { terapkanTahapRapat(tabel, null); tabel.removeAttribute('data-ukuran-huruf'); }
-      kelompok.forEach(g => g.classList.remove('rapor-halaman-lanjut'));
       const salinan = salinSheet(sheet);
       const kelompokSalinan = [...salinan.querySelectorAll('.rapor-halaman-atur')];
       const tidakMuat = [];
@@ -8659,15 +8657,14 @@ ${htmlCatatan}
           const t = tinggi();
           muat = !(t > 0) || t <= batas;
         }
-        if (!muat) {
-          tidakMuat.push(Number(g.dataset.halaman));
-          if (kelompok[i + 1]) kelompok[i + 1].classList.add('rapor-halaman-lanjut');
-        }
+        if (!muat) tidakMuat.push(Number(g.dataset.halaman));
       });
       salinan.remove();
       if (tidakMuat.length) {
         const dikecilkan = tabel && cfg.huruf === 'otomatis' && tidakMuat.some(no => kelompok.find(g => Number(g.dataset.halaman) === no)?.querySelector('.rapor-tabel-akademik'));
-        sheet.setAttribute('data-peringatan-halaman', `Halaman ${tidakMuat.join(' dan ')} tidak muat satu lembar A4${dikecilkan ? ' walaupun huruf tabel nilai sudah dikecilkan' : ''}. Isinya berlanjut ke lembar berikutnya tanpa terpotong, dan bagian sesudahnya menyusul di bawahnya. ${cfg.huruf === 'normal' && tabel ? 'Pilih huruf tabel Otomatis atau pindahkan' : 'Pindahkan'} beberapa bagian ke halaman lain agar setiap halaman pas satu lembar.`);
+        const nomor = kelompok.map(g => Number(g.dataset.halaman));
+        const adaSesudah = tidakMuat.some(no => nomor.indexOf(no) < nomor.length - 1);
+        sheet.setAttribute('data-peringatan-halaman', `Halaman ${tidakMuat.join(' dan ')} tidak muat satu lembar A4${dikecilkan ? ' walaupun huruf tabel nilai sudah dikecilkan' : ''}. Isinya berlanjut ke lembar berikutnya tanpa terpotong${adaSesudah ? ', dan halaman sesudahnya tetap mulai di lembar baru, jadi rapor ini memakai lebih banyak lembar' : ''}. ${cfg.huruf === 'normal' && tabel ? 'Pilih huruf tabel Otomatis atau pindahkan' : 'Pindahkan'} beberapa bagian ke halaman lain bila ingin setiap halaman pas satu lembar.`);
       }
     }
 
