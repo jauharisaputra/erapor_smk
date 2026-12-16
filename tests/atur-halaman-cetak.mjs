@@ -153,12 +153,24 @@ pilihPutus().value = 'Bahasa Inggris'; pilihPutus().dispatchEvent(new win.Event(
 let putusEl = [...area().querySelectorAll('.rapor-putus-lembar')];
 check(putusEl.length === 1 && putusEl[0].tagName === 'TR' && /Bahasa Inggris/.test(putusEl[0].textContent) && ev(`aturCetakKelas('XII TKJ').putus`) === 'Bahasa Inggris', 'Pilih Bahasa Inggris: baris Bahasa Inggris mulai lembar baru saat dicetak');
 check(pilihPutus().value === 'Bahasa Inggris' && /Semua rapor kelas ini pindah ke lembar baru tepat sebelum mapel ini/.test(panel().textContent) && !doc.getElementById('atur-tombol-simpan').disabled, 'Panel menampilkan pilihan dan tombol simpan aktif');
+// Lembar sebelum tempat pindah terisi penuh: tabel dilonggarkan dan hurufnya dibesarkan selama tetap muat
+win.__tinggiHal = { 1: 800, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
+check(tabel().style.fontSize === '13.5px' && tabel().classList.contains('rapor-tabel-longgar') && doc.getElementById('peringatan-tata-letak').classList.contains('hidden'), `Banyak sisa ruang: huruf tabel dibesarkan sampai lembar penuh (${tabel().style.fontSize})`);
+win.__tinggiHal = { 1: 940, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
+check(!tabel().style.fontSize && tabel().classList.contains('rapor-tabel-longgar'), 'Sisa ruang sedikit: hanya dilonggarkan, huruf tetap 12px');
+check(/\.rapor-tabel-akademik\.rapor-tabel-longgar td\s*\{\s*line-height:\s*1\.5;/.test(css), 'CSS: tabel longgar memakai spasi baris 1,5');
+win.__tinggiHal = { 1: 1150, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
+check(!tabel().classList.contains('rapor-tabel-longgar'), 'Tidak ada sisa ruang: tabel tidak dilonggarkan');
+win.__tinggiHal = {};
 ev(`aturCetakUbahPutus('Matematika')`); await sleep(20);
 check(!area().querySelector('.rapor-putus-lembar'), 'Mapel pertama tabel tidak pernah dipindah sendirian ke lembar baru');
 ev(`aturCetakUbahPutus('Pendidikan Agama dan Budi Pekerti')`); await sleep(20);
 check(!area().querySelector('.rapor-putus-lembar') && pilihPutus().value === 'Pendidikan Agama dan Budi Pekerti', 'Mapel yang tidak ada di rapor: tidak ada tempat pindah, pilihan tetap terlihat');
 ev(`aturCetakUbahPutus('')`); await sleep(20);
 check(!area().querySelector('.rapor-putus-lembar') && ev(`JSON.stringify(aturCetakKelas('XII TKJ'))`) === simpanSebelumPutus, 'Kembali Otomatis: sama seperti sebelumnya');
+win.__tinggiHal = { 1: 800, 2: 400 }; ev(`updatePreviewRapor('1402')`); await sleep(10);
+check(!tabel().style.fontSize && !tabel().classList.contains('rapor-tabel-longgar'), 'Tanpa tempat pindah tetap: huruf tabel tidak dibesarkan');
+win.__tinggiHal = {};
 // Logo latar
 ev(`aturCetakUbahLogo(false)`); await sleep(10);
 check(area().classList.contains('tanpa-logo-latar') && !panel().querySelector('[data-atur-logo]').checked, 'Logo latar dimatikan');

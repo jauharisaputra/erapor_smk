@@ -205,6 +205,12 @@
       padding-top: 2px;
       padding-bottom: 2px;
     }
+    /* Tabel nilai yang dilonggarkan agar lembar sebelum tempat pindah lembar terisi penuh (lihat TAHAP_PENUH_NILAI). */
+    .rapor-tabel-akademik.rapor-tabel-longgar td {
+      line-height: 1.5;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
   </style>
   <style id="aturan-halaman-rapor" media="print"></style>
 </head>
@@ -8525,7 +8531,19 @@ ${htmlCatatan}
     function terapkanTahapRapat(tabel, tahap) {
       tabel.style.fontSize = tahap && tahap.huruf !== 12 ? `${tahap.huruf}px` : '';
       tabel.classList.toggle('rapor-tabel-rapat', !!(tahap && tahap.rapat));
+      tabel.classList.toggle('rapor-tabel-longgar', !!(tahap && tahap.longgar));
     }
+    // Atur Halaman Cetak dengan tempat pindah lembar tetap (masukan Bu Nursella): lembar sebelum tempat pindah
+    // bisa banyak sisa ruang. Tabel nilai dilonggarkan lalu hurufnya dibesarkan bertahap selama kedua lembar
+    // (sebelum dan sesudah tempat pindah) tetap muat, supaya lembar terisi penuh seperti cetakan lama.
+    const TAHAP_PENUH_NILAI = [
+      { huruf: 12, rapat: false, longgar: true },
+      { huruf: 12.5, rapat: false, longgar: true },
+      { huruf: 13, rapat: false, longgar: true },
+      { huruf: 13.5, rapat: false, longgar: true }
+    ];
+    // Cadangan tambahan saat membesarkan: lembar yang meluap akan menambah satu lembar, jadi lebih hati-hati.
+    const CADANGAN_PENUH_NILAI = 25;
     function aturPemisahBagianAkhirRapor() {
       const area = document.getElementById('print-area');
       if (!area) return;
@@ -8723,6 +8741,13 @@ ${htmlCatatan}
             terapkanTahapRapat(tabelG, tahap);
             const t = tinggi();
             if (!(t > 0) || t <= batas) { tahapMuat = t > 0 ? tahap : null; muat = true; break; }
+          }
+          if (tahapMuat === TAHAP_RAPAT_NILAI[0] && putusG) {
+            for (const tahap of TAHAP_PENUH_NILAI) {
+              terapkanTahapRapat(tabelG, tahap);
+              if (tinggi() > batas - CADANGAN_PENUH_NILAI) break;
+              tahapMuat = tahap;
+            }
           }
           if (tahapMuat) {
             terapkanTahapRapat(tabel, tahapMuat);
