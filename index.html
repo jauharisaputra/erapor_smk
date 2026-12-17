@@ -373,6 +373,7 @@
         <div>
           <h2 class="font-bold text-base leading-tight">e-Rapor SMK</h2>
           <span id="badge-semester" class="text-[11px] text-amber-300 font-medium">2026/2027 Ganjil</span>
+          <button type="button" onclick="gantiSemester()" class="ml-1 text-[10px] text-blue-200 underline hover:text-white" title="Buka semester lain">Ganti</button>
         </div>
       </div>
 
@@ -406,6 +407,10 @@
         </div>
       </header>
 
+      <div id="banner-semester" class="hidden no-print mx-6 mt-4 px-4 py-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-sm flex items-center justify-between gap-3">
+        <span id="banner-semester-teks"></span>
+        <button type="button" onclick="gantiSemester()" class="shrink-0 text-xs font-semibold underline">Ganti semester</button>
+      </div>
       <div id="main-content" class="p-6 flex-1 overflow-y-auto"></div>
 
       <details id="developer-profile-dashboard" class="no-print mx-5 mb-4 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -720,6 +725,79 @@
 
     let currentUser = null;
     let currentTab = 'dashboard';
+
+    // ==================== DATA PER SEMESTER ====================
+    // Baris lama di tab Nilai dan Walas (NIS tanpa penanda) adalah Semester Ganjil 2026/2027.
+    // Semester lain disimpan di tab yang sama dengan NIS bertanda, mis. "1267@2026/2027 Genap".
+    // Apps Script yang ada mencocokkan baris dengan NIS (+ mapel), jadi baris Ganjil tidak pernah tertimpa
+    // dan Apps Script tidak perlu diubah. Akun, siswa, TTD kepala sekolah, logo, guru pengampu, dan
+    // Atur Halaman Cetak tetap bersama untuk semua semester.
+    const SEMESTER_DASAR = '2026/2027 Ganjil';
+    const PEMISAH_SEMESTER = '@';
+    // Semester yang datanya sedang ada di db.siswa (data bawaan saat halaman dibuka dianggap semester dasar).
+    let semesterDataDimuat = SEMESTER_DASAR;
+    function semesterAktif() { return (currentUser && currentUser.semester) || SEMESTER_DASAR; }
+    function semesterDasarAktif() { return semesterAktif() === SEMESTER_DASAR; }
+    function nisSimpanSemester(nis) {
+      const n = String(nis ?? '').trim();
+      return semesterDasarAktif() ? n : n + PEMISAH_SEMESTER + semesterAktif();
+    }
+    function pecahNisSemester(nis) {
+      const t = String(nis ?? '').trim();
+      const i = t.indexOf(PEMISAH_SEMESTER);
+      return i < 0 ? { nis: t, semester: SEMESTER_DASAR } : { nis: t.slice(0, i).trim(), semester: t.slice(i + 1).trim() };
+    }
+    // Hanya baris semester aktif, dengan NIS tanpa penanda semester.
+    function barisSemesterAktif(rows) {
+      const sem = semesterAktif();
+      return (Array.isArray(rows) ? rows : []).flatMap(r => {
+        const p = pecahNisSemester(r && r.nis);
+        return p.semester === sem ? [{ ...r, nis: p.nis }] : [];
+      });
+    }
+    // Data yang dikirim ke Sheets: NIS diberi penanda semester bila bukan semester dasar.
+    function itemSemesterAktif(items) {
+      return items.map(it => ({ ...it, nis: nisSimpanSemester(it.nis) }));
+    }
+    // Bila data semester yang dipilih gagal dimuat, kosongkan isian per semester agar data semester lain
+    // tidak tampil atau ikut tersimpan ke semester ini.
+    function kosongkanDataSemesterLain() {
+      if (semesterDataDimuat === semesterAktif()) return;
+      (db.siswa || []).forEach(s => {
+        s.nilaiMapel = {};
+        s.absensi = { sakit: 0, izin: 0, alpa: 0 };
+        s.ekskul = [{ nama: "-", ket: "-" }];
+        s.pkl = { mitra: "-", lokasi: "-", lama: "-", ket: "-" };
+        s.catatanWalas = "";
+        ensureSiswaDefaults(s);
+      });
+      semesterDataDimuat = semesterAktif();
+    }
+    function tampilkanPenandaSemester() {
+      const sem = semesterAktif();
+      const badge = document.getElementById('badge-semester');
+      if (badge) badge.textContent = sem;
+      const banner = document.getElementById('banner-semester');
+      if (!banner) return;
+      banner.classList.toggle('hidden', semesterDasarAktif());
+      const teks = document.getElementById('banner-semester-teks');
+      if (teks) teks.textContent = `Anda membuka Semester ${sem.split(/\s+/).slice(1).join(' ')} ${sem.split(/\s+/)[0]}. ` +
+        `Nilai, absensi, ekskul, PKL, dan catatan wali kelas di sini terpisah dari Semester Ganjil 2026/2027.`;
+    }
+    // Ganti semester = keluar lalu masuk lagi dengan semester lain, supaya semua data dimuat ulang.
+    function gantiSemester() {
+      if (!currentUser) return;
+      const pilih = document.getElementById('login-semester');
+      const lain = [...pilih.options].map(o => o.value).filter(v => v !== currentUser.semester);
+      const tujuan = lain[0];
+      if (!tujuan || !confirm(`Ganti ke ${tujuan}?\nAnda akan keluar dan perlu masuk lagi. Perubahan yang belum disimpan di halaman ini tidak ikut.`)) return;
+      const username = currentUser.loginUsername || '';
+      logout();
+      pilih.value = tujuan;
+      const u = document.getElementById('login-user');
+      if (u && username) u.value = username;
+      document.getElementById('login-pass')?.focus();
+    }
     let selectedKelas = 'ALL';
     let selectedKelasAkademik = 'ALL';
 
@@ -1723,7 +1801,8 @@
     // Google Sheets hanya menyimpan nilai akhir. Tanpa cadangan ini, setelah login/sinkron ulang semua komponen
     // diisi sama dengan nilai akhir (mis. semua 63). Komponen dicadangkan di browser dan ikut dikirim ke server.
     const KOMP_KEY = 'erapor_smk_komponen_v1';
-    function loadKomponenLokal() { try { return JSON.parse(localStorage.getItem(KOMP_KEY) || '{}') || {}; } catch (e) { return {}; } }
+    function kunciKomponenLokal() { return semesterDasarAktif() ? KOMP_KEY : KOMP_KEY + '::' + semesterAktif(); }
+    function loadKomponenLokal() { try { return JSON.parse(localStorage.getItem(kunciKomponenLokal()) || '{}') || {}; } catch (e) { return {}; } }
     function paketKomponenNilai(d, sertakanDraf = true) {
       return {
         f: d.formatif || [], s: d.sumatifLingkup || [], a: d.sumatifAkhir ?? 0,
@@ -1775,7 +1854,7 @@
         if (!d) return;
         m[String(nis) + '||' + mapel] = { ...paketKomponenNilai(d), na: Number(d.nilai) || 0, dirty: !!dirty };
       });
-      try { localStorage.setItem(KOMP_KEY, JSON.stringify(m)); } catch (e) {}
+      try { localStorage.setItem(kunciKomponenLokal(), JSON.stringify(m)); } catch (e) {}
     }
     function pulihkanKomponen(s, nisStr, nilaiSiswa, komp) {
       const perbaikanServer = new Set();
@@ -1922,8 +2001,8 @@
             loadTpScopeLocal();
           }
           if (json.data.siswa && json.data.siswa.length > 0) {
-            const nilaiRows = json.data.nilai || [];
-            const walasRows = json.data.walas || [];
+            const nilaiRows = barisSemesterAktif(json.data.nilai);
+            const walasRows = barisSemesterAktif(json.data.walas);
             const kompLokal = loadKomponenLokal();
             const adaDaftarNilai = Array.isArray(json.data.nilai);
             db.siswa = barisSiswaAktif(json.data.siswa).map(row => {
@@ -1980,6 +2059,7 @@
               return s;
             });
             sinkronProgresTerakhir = adaDaftarNilai ? new Date() : null;
+            semesterDataDimuat = semesterAktif();
           } else if (Array.isArray(json.data.siswa)) {
             sinkronProgresTerakhir = null;
           }
@@ -2100,7 +2180,7 @@
       selectedKelas = 'ALL';
       document.getElementById('user-name').textContent = currentUser.namaTampil;
       document.getElementById('user-role-label').textContent = currentUser.roleLabel;
-      document.getElementById('badge-semester').textContent = currentUser.semester;
+      tampilkanPenandaSemester();
 
       btn.disabled = true;
       const user = currentUser;
@@ -2109,6 +2189,7 @@
       } else {
         setSyncBadge('local', 'Mode Lokal Aktif');
       }
+      kosongkanDataSemesterLain();
       await muatRuangKerja(user);
       btn.disabled = false;
       document.getElementById('app-screen').classList.remove('hidden');
@@ -2500,7 +2581,9 @@
 
     function getLegacyTeacherKey() {
       if (!currentUser) return 'default';
-      return String(currentUser.username || currentUser.nama || 'default').trim().toLowerCase();
+      const kunci = String(currentUser.username || currentUser.nama || 'default').trim().toLowerCase();
+      // Semester dasar memakai kunci lama supaya pengaturan KKM/bobot/TP yang sudah ada tetap terbaca.
+      return semesterDasarAktif() ? kunci : `${kunci}${PEMISAH_SEMESTER}${semesterAktif().toLowerCase()}`;
     }
 
     function getActiveTeacherKey() {
@@ -2524,7 +2607,7 @@
     }
 
     function pulihkanPengaturanLama(kelas, mapel) {
-      if (!ruangKerja || !kelas || !mapel || currentUser.semester !== '2026/2027 Ganjil' ||
+      if (!ruangKerja || !kelas || !mapel || currentUser.semester !== SEMESTER_DASAR ||
           nilaiRuangKerja('pengaturan', kelas, mapel)) return;
       const lama = getLegacyTeacherKey();
       const config = penilaianConfigMap[getScopeKey(kelas, mapel, lama)];
@@ -4425,7 +4508,7 @@
       setSyncBadge('loading', 'Menyimpan Nilai...');
       try {
         const salinan = siap.map(({ data }) => structuredClone(data));
-        const res = await callGasPost({ action: "saveNilai", items });
+        const res = await callGasPost({ action: "saveNilai", items: itemSemesterAktif(items) });
         if (!res || res.status === 'error') throw new Error(res?.message || 'Server menolak penyimpanan nilai.');
         const lokal = loadKomponenLokal();
         const tersimpan = items.flatMap(({ nis, nilai_akhir, komponen_json }, i) => {
@@ -5632,7 +5715,7 @@
 
       setSyncBadge('loading', 'Menyimpan Data Walas...');
       try {
-        const res = await callGasPost({ action: "saveWalas", items });
+        const res = await callGasPost({ action: "saveWalas", items: itemSemesterAktif(items) });
         setSyncBadge('online', 'Data Walas Tersimpan');
         // Catatan otomatis yang sudah tersimpan tidak lagi ditandai ungu.
         siswaList.forEach(s => nisCatatanOtomatis.delete(String(s.nis)));
