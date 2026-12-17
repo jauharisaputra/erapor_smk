@@ -83,3 +83,13 @@
 - Menu **Absensi, Ekskul & PKL** kini menampilkan keempat kolom PKL (Mitra, Lokasi, Lamanya, Keterangan) dan tombol **Kosongkan PKL**. Sebelumnya hanya Mitra dan Keterangan yang tampil, sehingga Lokasi dan Lamanya lama ikut tersimpan lagi (kasus Apriyanto XII TKJ: "Pemangkat", "6 Bulan" dari data contoh bawaan).
 - Kolom kosong disimpan sebagai "-" (konvensi tab Walas). Rapor mencetak PKL hanya bila Mitra terisi; tanpa Mitra, baris PKL dicetak strip semua.
 - Uji: `node tests/pkl-kosong-tersimpan.mjs index.html`.
+
+## Data rapor per semester (17 Des 2026)
+- Masalah: tab Nilai (nis+mapel) dan Walas (nis) tidak punya kolom semester, jadi Semester Genap akan menimpa Ganjil.
+- Cara: tanpa ubah Apps Script dan tanpa kolom baru. Baris lama (NIS polos) = Semester Ganjil 2026/2027 (`SEMESTER_DASAR`). Semester lain disimpan di tab yang sama dengan NIS bertanda, misalnya `1267@2026/2027 Genap` (`nisSimpanSemester`). Karena Apps Script mencocokkan baris dengan NIS (+ mapel), baris Ganjil tidak pernah tersentuh.
+- Muat: `barisSemesterAktif` hanya mengambil baris semester yang dipilih saat login dan membuang penandanya. Simpan: `itemSemesterAktif` untuk saveNilai dan saveWalas.
+- Per semester: nilai, absensi, ekskul, PKL, catatan wali kelas, pengaturan bersama TP/KKM (sudah berkunci semester), ruang kerja, pengaturan TP/KKM lokal guru, cadangan komponen nilai di browser.
+- Bersama untuk semua semester: akun guru, data siswa, TTD kepala sekolah, logo, Atur Guru Pengampu, Atur Halaman Cetak, pustaka TP, biodata, Rentang Nilai.
+- Tampilan: tombol "Ganti" di samping penanda semester (kembali ke login dengan semester lain terpilih) dan pita kuning saat membuka semester selain Ganjil 2026/2027. Pindah semester mengosongkan data semester lain meski Sheets gagal dimuat.
+- Uji: `node tests/semester-terpisah.mjs index.html`. Data Nilai+TP asli 17 Des (212 siswa aktif): HTML rapor Ganjil sama persis antara main dan cabang ini.
+- Belum diuji dengan Apps Script asli: bila server menolak NIS yang tidak ada di tab Siswa, simpan Genap akan gagal (Ganjil tetap aman).
