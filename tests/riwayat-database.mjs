@@ -69,7 +69,19 @@ async function device(name) {
       win.confirm = () => true;
       win.scrollTo = () => {};
       if (!win.HTMLDialogElement.prototype.close) { win.HTMLDialogElement.prototype.close = function(){}; win.HTMLDialogElement.prototype.showModal = function(){}; }
-      win.XLSX = { ...XLSX, writeFile: (wb, nama) => unduhan.push({ nama, wb: XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) }) };
+      win.XLSX = { ...XLSX, writeFile: (wb, nama) => unduhan.push({ nama, cara: 'writeFile', wb: XLSX.read(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) }) };
+      // Unduhan lewat Blob + tautan (file Excel yang sudah dirapikan tampilannya).
+      win.TextEncoder = TextEncoder; win.TextDecoder = TextDecoder; win.Blob = Blob;
+      const blobUrl = new Map();
+      win.URL.createObjectURL = b => { const u = 'blob:uji/' + blobUrl.size; blobUrl.set(u, b); return u; };
+      win.URL.revokeObjectURL = () => {};
+      win.HTMLAnchorElement.prototype.click = function () {
+        const b = blobUrl.get(this.href);
+        if (!b || !this.download) return;
+        const t = { nama: this.download, cara: 'blob' };
+        unduhan.push(t);
+        t.siap = b.arrayBuffer().then(ab => { t.buf = Buffer.from(ab); t.wb = XLSX.read(t.buf); });
+      };
       win.fetch = async (url, opts = {}) => {
         const body = opts.method === 'POST' ? JSON.parse(opts.body) : { action: new URL(url).searchParams.get('action') };
         return { json: async () => structuredClone(gas(body)), ok: true };
@@ -95,7 +107,9 @@ async function unduh(d, sem) {
   const n = unduhan.length;
   await d.ev(`unduhDatabaseSemester(${JSON.stringify(sem)})`);
   for (let i = 0; i < 100 && unduhan.length === n; i++) await sleep(20);
-  return unduhan.at(-1);
+  const f = unduhan.at(-1);
+  if (f && f.siap) await f.siap;
+  return f;
 }
 const lembar = (f, nama) => f.wb.Sheets[nama] ? XLSX.utils.sheet_to_json(f.wb.Sheets[nama], { defval: '' }) : null;
 let ok = true; const check = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) ok = false; };
@@ -221,6 +235,72 @@ siswa = [
     return { n: baris.length, maks: Math.max(...baris.map(b => b.deskripsi_tp.length)), jumlah: utuh?.siswa.length, akhir: utuh?.siswa.at(-1).nis, kurang: !!kurang };
   })()`);
   check(r.n >= 2 && r.maks <= 45000 && r.jumlah === 900 && r.akhir === '5899' && !r.kurang, `Arsip 900 siswa: ${r.n} baris, terpanjang ${r.maks} karakter, terbaca ${r.jumlah}, bagian hilang diabaikan`);
+  d.close();
+}
+// 8. File terbuka dari baris 1 di semua aplikasi (laporan: tab Leger di HP langsung mulai baris 218
+//    dan tidak bisa digulir ke atas). Data seukuran sekolah: 216 siswa, 9 kelas, 14 mapel.
+{
+  const kelasList = ['X TKJ', 'X AKL', 'X OTKP', 'XI TKJ', 'XI AKL', 'XI OTKP', 'XII TKJ', 'XII AKL', 'XII OTKP'];
+  const mapelList = ['Pendidikan Agama', 'Pendidikan Pancasila', 'Bahasa Indonesia', 'PJOK', 'Sejarah', 'Seni Budaya', 'Matematika', 'Bahasa Inggris', 'Informatika', 'IPAS', 'DPK', AKL, 'PKK', 'Bahasa Jepang'];
+  siswa = []; db.nilai = []; db.walas = [];
+  db.tp = db.tp.filter(t => t.mapel !== '__erapor_arsip_semester_v1__');
+  for (let i = 0; i < 216; i++) {
+    const nis = String(1235 + i);
+    siswa.push({ nis, nisn: '00' + (9000000 + i), nama: 'SISWA NOMOR ' + i, kelas: kelasList[i % 9], jurusan: 'Jurusan', status: i % 50 === 7 ? 'Tidak Aktif' : '' });
+    mapelList.forEach((m, j) => { if ((i + j) % 7) db.nilai.push({ nis, mapel: m, nilai_akhir: 70 + (i * j) % 25, tp_tercapai: 'TP1', tp_bimbingan: '', deskripsi: 'Ananda menunjukkan penguasaan yang baik dalam ' + m + '.', komponen_json: '{"f":[80,85]}' }); });
+    db.walas.push({ nis, sakit: 1, izin: 0, alpa: 0, ekskul_nama: 'Pramuka', ekskul_ket: 'Baik', pkl_mitra: '-', pkl_lokasi: '-', pkl_lama: '-', pkl_ket: '-', catatan: 'Pertahankan prestasimu.' });
+  }
+  siswa.push({ nis: '', nisn: 'TOTAL', nama: '216', kelas: 'XII AKL', jurusan: '' });
+  const files = [];
+  const a = await device('ADMIN-BESAR');
+  await login(a, 'jauhari.saputra');
+  await bukaRiwayat(a);
+  files.push(await unduh(a, 'SEMUA'), await unduh(a, GANJIL), await unduh(a, GENAP));
+  a.close();
+  const w = await device('WALAS-BESAR');
+  await login(w, 'along');
+  await bukaRiwayat(w);
+  files.push(await unduh(w, 'SEMUA'), await unduh(w, GANJIL));
+  w.close();
+  check(files.every(f => f.cara === 'blob' && f.buf), 'Unduhan memakai file Excel yang sudah dirapikan (5 file)');
+  const masalah = [];
+  for (const f of files) {
+    const zip = XLSX.CFB.read(f.buf, { type: 'buffer' });
+    const baca = jalur => { const i = zip.FullPaths.findIndex(p => p.endsWith('/' + jalur)); return i < 0 ? null : Buffer.from(zip.FileIndex[i].content).toString('utf8'); };
+    const buku = baca('xl/workbook.xml');
+    if (!/<bookViews><workbookView firstSheet="0" activeTab="0"\/><\/bookViews><sheets>/.test(buku)) masalah.push(f.nama + ': bookViews');
+    if (!baca('xl/sharedStrings.xml')) masalah.push(f.nama + ': sharedStrings');
+    f.wb.SheetNames.forEach((nama, i) => {
+      const xml = baca(`xl/worksheets/sheet${i + 1}.xml`);
+      if (!xml) { masalah.push(`${f.nama} ${nama}: lembar hilang`); return; }
+      const view = (xml.match(/<sheetViews>[\s\S]*?<\/sheetViews>/) || [''])[0];
+      if (!/topLeftCell="A1"/.test(view) || !/<selection activeCell="A1" sqref="A1"\/>/.test(view)) masalah.push(`${f.nama} ${nama}: tidak mulai di A1`);
+      if (/<pane|state="frozen"|hidden="1"|zeroHeight/.test(xml)) masalah.push(`${f.nama} ${nama}: ada pane/baris tersembunyi`);
+      if ((i === 0) !== /tabSelected="1"/.test(view)) masalah.push(`${f.nama} ${nama}: tabSelected`);
+      if (!/<\/sheetViews><sheetFormatPr defaultRowHeight="15"\/>/.test(xml)) masalah.push(`${f.nama} ${nama}: sheetFormatPr`);
+      const baris = [...xml.matchAll(/<row ([^>]*)>/g)].map(m => m[1]);
+      const nomor = baris.map(b => Number((b.match(/r="(\d+)"/) || [])[1]));
+      const akhir = Number((xml.match(/<dimension ref="[A-Z]+\d+:[A-Z]+(\d+)"/) || [0, 1])[1]);
+      if (nomor[0] !== 1 || nomor.some((n, k) => n !== k + 1) || nomor.length !== akhir) masalah.push(`${f.nama} ${nama}: baris tidak berurutan dari 1 (${nomor.length}/${akhir})`);
+      if (baris.some(b => !/ht="15"/.test(b) || /hidden/.test(b))) masalah.push(`${f.nama} ${nama}: tinggi baris`);
+    });
+  }
+  check(!masalah.length, `Semua tab di 5 file terbuka di A1, baris 1 dst tampil dan berurutan${masalah.length ? ': ' + masalah.slice(0, 5).join('; ') : ''}`);
+  const leger = lembar(files[0], 'Leger');
+  check(files[0].wb.Sheets.Leger['!ref'].endsWith('217') && leger.length === 216 && leger.some(r => r.NIS === '1235') && lembar(files[0], 'Leger').every(r => r.NIS), `Admin semua semester: Leger 216 siswa di baris 2-217 (${files[0].wb.Sheets.Leger['!ref']})`);
+  const legerWalas = lembar(files[3], 'Leger');
+  const aktifXiAkl = siswa.filter(x => x.nis && x.kelas === 'XI AKL' && x.status !== 'Tidak Aktif').length;
+  check(legerWalas.length === aktifXiAkl && legerWalas.every(r => r.Kelas === 'XI AKL'), `Wali kelas XI AKL: Leger ${legerWalas.length} siswa aktif`);
+}
+
+// 9. Bila perapian file gagal, unduhan tetap jalan dengan cara lama
+{
+  const d = await device('CADANGAN');
+  await login(d, 'jauhari.saputra');
+  await bukaRiwayat(d);
+  d.ev(`XLSX = { ...XLSX, CFB: undefined }`);
+  const f = await unduh(d, GANJIL);
+  check(f && f.cara === 'writeFile' && f.wb.SheetNames.includes('Leger'), 'Perapian gagal: file tetap terunduh lewat cara lama');
   d.close();
 }
 console.log(ok ? 'SEMUA LULUS' : 'ADA YANG GAGAL');
