@@ -6648,6 +6648,8 @@
       const pasang = (aoa, nama, lebar) => {
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         if (lebar) ws['!cols'] = lebar.map(wch => ({ wch }));
+        // Tinggi baris ditulis jelas: ada aplikasi Excel di HP yang menampilkan baris tanpa tinggi sebagai baris tersembunyi.
+        ws['!rows'] = aoa.map(() => ({ hpt: 15 }));
         XLSX.utils.book_append_sheet(wb, ws, nama);
       };
       pasang(info, 'Info', [26, 60, 10, 12, 20]);
@@ -6677,6 +6679,66 @@
       return `Database_eRapor_SMK_${sem}_${cakupan}_${tgl}.xlsx`.replace(/[^\w.-]+/g, '_');
     }
 
+    // Lengkapi file xlsx agar tiap lembar terbuka dari sel A1 di semua aplikasi (Excel, WPS, penampil file di HP).
+    // SheetJS versi gratis tidak menulis posisi layar, sel aktif, maupun tinggi baris bawaan,
+    // sehingga penampil di HP bisa membuka lembar di bawah data dan tidak bisa digulir ke baris 1.
+    function rapikanTampilanXlsx(isi) {
+      const CFB = XLSX.CFB;
+      const zip = CFB.read(isi instanceof Uint8Array ? isi : new Uint8Array(isi), { type: 'array' });
+      const dec = new TextDecoder('utf-8'), enc = new TextEncoder();
+      const ubah = (cocok, fn) => {
+        let n = 0;
+        zip.FullPaths.forEach((jalur, i) => {
+          if (!cocok(jalur.replace(/^Root Entry\//, ''))) return;
+          const entri = zip.FileIndex[i];
+          if (!entri || !entri.content || !entri.content.length) return;
+          entri.content = enc.encode(fn(dec.decode(entri.content), jalur));
+          n++;
+        });
+        return n;
+      };
+      const viewBuku = '<bookViews><workbookView firstSheet="0" activeTab="0"/></bookViews>';
+      const nBuku = ubah(j => j === 'xl/workbook.xml', xml => {
+        if (/<bookViews[\s>]/.test(xml)) xml = xml.replace(/<bookViews[\s\S]*?<\/bookViews>|<bookViews\/>/, viewBuku);
+        else xml = xml.replace('<sheets>', viewBuku + '<sheets>');
+        if (!xml.includes('<bookViews>')) throw new Error('bookViews gagal dipasang');
+        return xml;
+      });
+      const nomor = j => Number((j.match(/^xl\/worksheets\/sheet(\d+)\.xml$/) || [])[1] || 0);
+      const nLembar = ubah(j => nomor(j) > 0, (xml, jalur) => {
+        const pertama = nomor(jalur.replace(/^Root Entry\//, '')) === 1;
+        const view = `<sheetViews><sheetView${pertama ? ' tabSelected="1"' : ''} topLeftCell="A1" workbookViewId="0">`
+          + '<selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>';
+        if (/<sheetViews[\s>\/]/.test(xml)) xml = xml.replace(/<sheetViews[\s\S]*?<\/sheetViews>|<sheetViews\/>/, view);
+        else xml = xml.replace(/(<dimension[^>]*\/>)/, '$1' + view);
+        if (!xml.includes('topLeftCell="A1"')) throw new Error('sheetView gagal dipasang');
+        if (!/<sheetFormatPr[\s\/>]/.test(xml)) xml = xml.replace('</sheetViews>', '</sheetViews><sheetFormatPr defaultRowHeight="15"/>');
+        return xml;
+      });
+      if (nBuku !== 1 || !nLembar) throw new Error('Struktur file Excel tidak dikenal');
+      const hasil = CFB.write(zip, { fileType: 'zip', type: 'array', compression: true });
+      return hasil instanceof Uint8Array ? hasil : new Uint8Array(hasil);
+    }
+
+    function tulisExcelRiwayat(wb, nama) {
+      let isi;
+      try {
+        isi = rapikanTampilanXlsx(XLSX.write(wb, { bookType: 'xlsx', type: 'array', bookSST: true }));
+      } catch (err) {
+        console.warn('Merapikan tampilan Excel gagal, memakai file biasa:', err);
+        XLSX.writeFile(wb, nama, { bookSST: true });
+        return;
+      }
+      const blob = new Blob([isi], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nama; a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
     async function unduhDatabaseSemester(semester) {
       if (!['admin', 'walas'].includes(currentUser?.role)) { alert('Hanya admin dan wali kelas yang dapat mengunduh database.'); return; }
       if (currentUser.role === 'walas' && !getKelasBinaan().length) { alert('Kelas binaan Anda belum ditemukan. Hubungi admin.'); return; }
@@ -6692,7 +6754,7 @@
       const arsip = bacaArsipSemester(riwayatData.tpList, riwayatData.users);
       const daftar = semester === 'SEMUA' ? semesterDiRiwayat(riwayatData, arsip) : [semester];
       const { wb } = bukuExcelRiwayat(riwayatData, daftar);
-      XLSX.writeFile(wb, namaFileRiwayat(daftar));
+      tulisExcelRiwayat(wb, namaFileRiwayat(daftar));
       riwayatStatus = `File Excel ${semester === 'SEMUA' ? 'semua semester' : labelSemester(semester)} sudah diunduh.`;
       gambarUlangRiwayat();
     }

@@ -102,3 +102,9 @@
 - **Arsip daftar kelas**: tab Siswa dipakai bersama semua semester dan akan berganti di tahun ajaran baru. Admin menekan **Simpan Arsip <semester aktif>**; NIS, NISN, nama, kelas, jurusan siswa aktif disimpan ke tab TP (`__erapor_arsip_semester_v1__`, aksi `addTP`), dipecah per ~40.000 karakter bila perlu. Hanya arsip dari akun admin yang dipakai; arsip terbaru yang lengkap berlaku. Unduhan semester lama memakai kelas dari arsip; tanpa arsip memakai kelas di data siswa sekarang (tertulis di lembar Info).
 - Pilihan semester di layar login bertambah otomatis tiap tahun ajaran (mulai Juli), dari 2026/2027. Ganjil 2026/2027 tetap pilihan bawaan.
 - Uji: `node tests/riwayat-database.mjs index.html` (perlu jsdom@26 dan xlsx).
+
+## Perbaikan: file Excel Riwayat terbuka di bawah data (21 Des 2026)
+- Laporan admin: di aplikasi penampil Excel HP, tab Leger file semua semester langsung mulai baris 218 (baris pertama sesudah data) dan tidak bisa digulir ke baris 1.
+- Penyebab: SheetJS versi gratis tidak menulis posisi layar awal, sel aktif, tinggi baris bawaan, maupun bookViews. Excel/LibreOffice memakai bawaan sendiri, tetapi sebagian penampil di HP menebak dan membuka lembar di bawah data.
+- Perbaikan (`rapikanTampilanXlsx`, `tulisExcelRiwayat`): file disusun ulang lewat XLSX.CFB, tiap lembar diberi sheetView topLeftCell A1 + selection A1 (lembar Info tabSelected), sheetFormatPr defaultRowHeight 15, bookViews activeTab 0, shared strings, dan tinggi baris 15 pt eksplisit. Unduhan lewat Blob; bila perapian gagal, kembali ke `XLSX.writeFile` biasa.
+- Uji: `tests/riwayat-database.mjs` bagian 8 (216 siswa, 5 file admin/wali kelas, semua tab dicek XML-nya) dan bagian 9 (cadangan).
