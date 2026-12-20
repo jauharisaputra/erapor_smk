@@ -93,3 +93,12 @@
 - Tampilan: tombol "Ganti" di samping penanda semester (kembali ke login dengan semester lain terpilih) dan pita kuning saat membuka semester selain Ganjil 2026/2027. Pindah semester mengosongkan data semester lain meski Sheets gagal dimuat.
 - Uji: `node tests/semester-terpisah.mjs index.html`. Data Nilai+TP asli 17 Des (212 siswa aktif): HTML rapor Ganjil sama persis antara main dan cabang ini.
 - Belum diuji dengan Apps Script asli: bila server menolak NIS yang tidak ada di tab Siswa, simpan Genap akan gagal (Ganjil tetap aman).
+
+## Riwayat & Unduh Database per Semester (20 Des 2026)
+- Menu baru **Riwayat & Unduh Database** (wali kelas dan admin). Tabel per semester: jumlah nilai tersimpan, data wali kelas, status arsip daftar kelas, tombol **Unduh Excel**; tombol **Unduh Semua Semester** membuat satu file dengan kolom Semester.
+- Data diambil segar lewat `getAll` (semua semester sudah ada di tab Nilai/Walas, NIS bertanda dari PR #31). Tidak ada perubahan Apps Script dan unduhan tidak menulis apa pun ke Sheets.
+- Isi file: Info, Siswa, Leger (nilai akhir per mapel tersimpan), Nilai (lengkap dengan TP dan deskripsi), Absensi Ekskul PKL, Pengaturan TP KKM semester itu. Admin juga mendapat Pustaka TP (tanpa baris khusus `__erapor_*`) dan Akun Guru **tanpa password**.
+- Cakupan: wali kelas hanya siswa yang sekarang ada di kelas binaannya (`getKelasBinaan`); admin seluruh database.
+- **Arsip daftar kelas**: tab Siswa dipakai bersama semua semester dan akan berganti di tahun ajaran baru. Admin menekan **Simpan Arsip <semester aktif>**; NIS, NISN, nama, kelas, jurusan siswa aktif disimpan ke tab TP (`__erapor_arsip_semester_v1__`, aksi `addTP`), dipecah per ~40.000 karakter bila perlu. Hanya arsip dari akun admin yang dipakai; arsip terbaru yang lengkap berlaku. Unduhan semester lama memakai kelas dari arsip; tanpa arsip memakai kelas di data siswa sekarang (tertulis di lembar Info).
+- Pilihan semester di layar login bertambah otomatis tiap tahun ajaran (mulai Juli), dari 2026/2027. Ganjil 2026/2027 tetap pilihan bawaan.
+- Uji: `node tests/riwayat-database.mjs index.html` (perlu jsdom@26 dan xlsx).
