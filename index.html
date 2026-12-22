@@ -10656,9 +10656,12 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
       const namaMapel = m => coba(() => namaTampilMapel(m), m) || m;
       const kunciNilai = (k, m) => `${k}||${m}`;
       function konfigKosong(ctx) {
-        if (typeof konfigBelumLengkap !== 'function' || typeof getPenilaianConfig !== 'function') return false;
+        // e-Rapor SMK: konfigBelumLengkap; e-Rapor SMP: pengaturanBelumDiisi.
+        const cek = typeof konfigBelumLengkap === 'function' ? konfigBelumLengkap
+          : typeof pengaturanBelumDiisi === 'function' ? pengaturanBelumDiisi : null;
+        if (!cek || typeof getPenilaianConfig !== 'function') return false;
         if (!ctx.kelas || ctx.kelas === 'ALL' || !ctx.mapel) return false;
-        return coba(() => konfigBelumLengkap(getPenilaianConfig(ctx.kelas, ctx.mapel)), false);
+        return coba(() => cek(getPenilaianConfig(ctx.kelas, ctx.mapel)), false);
       }
       function bobotBelum100() {
         const el = Array.from(document.querySelectorAll('#main-content span')).find(s => /^Total:\s*\d+%$/.test(s.textContent.trim()));
@@ -10833,6 +10836,13 @@ Gunakan opsi ini jika akun duplikat atau guru sudah tidak aktif.`)) {
         coba(() => { selectedKelasAkademik = k.kelas; });
         coba(() => { selectedMapel = k.mapel; });
         navigate('input-nilai', { kelas: k.kelas, mapel: k.mapel });
+        // e-Rapor SMP memulihkan pilihan kelas/mapel terakhir saat menu dibuka: pastikan kembali ke yang belum disimpan.
+        const kini = konteks();
+        if (kini.tab === 'input-nilai' && (kini.kelas !== k.kelas || kini.mapel !== k.mapel)) {
+          coba(() => { selectedKelas = k.kelas; });
+          coba(() => { selectedMapel = k.mapel; });
+          navigate('input-nilai');
+        }
       }
       function tutupKartu(seterusnya) {
         const a = S.aktif;
